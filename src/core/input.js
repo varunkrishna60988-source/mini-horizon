@@ -1,4 +1,7 @@
-// Keyboard input with smoothed analogue-style steering for beginner-friendly driving.
+// Keyboard + on-screen touch input with smoothed analogue-style steering for
+// beginner-friendly driving. Keyboard controls behave exactly as before; touch buttons
+// simply set virtual "held" flags on the same actions, so the car physics never needs to
+// know where an input came from.
 
 const HELD = {
   throttle: ['KeyW', 'ArrowUp'],
@@ -17,12 +20,15 @@ const PRESSED = {
   cycleWeather: ['KeyV'],
 };
 
+const TOUCH_ACTIONS = ['throttle', 'brake', 'left', 'right', 'handbrake', 'horn', 'refuel'];
+
 const PREVENT = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
 
 export class Input {
   constructor(target = window) {
     this.down = new Set();
     this.queue = new Set();
+    this.touch = Object.fromEntries(TOUCH_ACTIONS.map((name) => [name, false]));
     this.steer = 0; // smoothed -1..1 (+ = left)
     this.thr = 0; // smoothed throttle pedal 0..1
     this.brk = 0; // smoothed brake pedal 0..1
@@ -46,8 +52,33 @@ export class Input {
     window.addEventListener('blur', this._onBlur);
   }
 
-  _held(name) {
+  _keyHeld(name) {
     return HELD[name].some((c) => this.down.has(c));
+  }
+
+  _held(name) {
+    return this._keyHeld(name) || this.touch[name] === true;
+  }
+
+  /**
+   * Virtual touch button state. Pressing sets the action, releasing clears it at once;
+   * releasing throttle or brake also drops the pedal value immediately (no coast-down),
+   * while steering still eases back to centre through the usual smoothing.
+   */
+  setTouch(name, active) {
+    if (!(name in this.touch)) return;
+    const on = !!active;
+    if (this.touch[name] === on) return;
+    this.touch[name] = on;
+    if (!on) {
+      if (name === 'throttle' && !this._keyHeld('throttle')) this.thr = 0;
+      if (name === 'brake' && !this._keyHeld('brake')) this.brk = 0;
+    }
+  }
+
+  /** Queue a one-shot action from a touch button (pause, camera, weather, tow...). */
+  trigger(name) {
+    if (this.enabled && name in PRESSED) this.queue.add(name);
   }
 
   get throttle() {
@@ -72,10 +103,13 @@ export class Input {
     const rate = target === 0 ? 7 : Math.sign(target) !== Math.sign(this.steer) && this.steer !== 0 ? 10 : 4.5;
     this.steer += (target - this.steer) * Math.min(1, rate * dt);
     if (Math.abs(this.steer) < 0.001) this.steer = 0;
-    // pedals ease in and out instead of snapping, which makes the car feel progressive
+    // pedals ease in and out instead of snapping, which makes the car feel progressive;
+    // a touch pedal ramps up noticeably quicker so buttons feel responsive under a thumb.
+    const touchThrottle = this.touch.throttle && !this._keyHeld('throttle');
     const wantT = this.enabled && this._held('throttle') ? 1 : 0;
     const wantB = this.enabled && this._held('brake') ? 1 : 0;
-    this.thr += (wantT - this.thr) * Math.min(1, (wantT > this.thr ? 3.2 : 7) * dt);
+    const attackT = touchThrottle ? 9 : 3.2;
+    this.thr += (wantT - this.thr) * Math.min(1, (wantT > this.thr ? attackT : 7) * dt);
     this.brk += (wantB - this.brk) * Math.min(1, (wantB > this.brk ? 6 : 10) * dt);
     if (this.thr < 0.002) this.thr = 0;
     if (this.brk < 0.002) this.brk = 0;
@@ -97,6 +131,7 @@ export class Input {
   reset() {
     this.down.clear();
     this.queue.clear();
+    for (const name of TOUCH_ACTIONS) this.touch[name] = false;
     this.steer = 0;
     this.thr = 0;
     this.brk = 0;

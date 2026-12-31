@@ -1141,4 +1141,134 @@ test('headlights: weather keeps its existing partial daytime boost; taillights s
   assert.ok(p1[0] > p0[0] && p1[2] > p0[2]);
 });
 
+// ---------------------------------------------------------------- mobile controls & orientation
+const MOB = await import('../src/core/mobile.js');
+const { Input } = await import('../src/core/input.js');
+
+console.log('mobile controls & orientation');
+
+test('mobile detection: phones, tablets and in-app browsers get touch controls; desktops stay desktop', () => {
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
+  const android = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
+  const instagram = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 331.0.0.0';
+  const whatsapp = 'Mozilla/5.0 (Linux; Android 13; SM-A546E Build/TP1A.220624.014; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/116.0.0.0 Mobile Safari/537.36 WhatsApp/2.23.18.78';
+  const androidTablet = 'Mozilla/5.0 (Linux; Android 13; SM-X700) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+  const ipadDesktopUa = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15';
+  const windowsDesktop = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+  assert.equal(MOB.detectMobile({ userAgent: iphone }), true);
+  assert.equal(MOB.detectMobile({ userAgent: android }), true);
+  assert.equal(MOB.detectMobile({ userAgent: instagram }), true, 'Instagram in-app browser');
+  assert.equal(MOB.detectMobile({ userAgent: whatsapp }), true, 'WhatsApp in-app browser');
+  assert.equal(MOB.detectMobile({ userAgent: androidTablet }), true);
+  assert.equal(MOB.detectMobile({ userAgent: ipadDesktopUa, maxTouchPoints: 5 }), true, 'iPadOS desktop-UA mode');
+  assert.equal(MOB.detectMobile({ userAgent: ipadDesktopUa, maxTouchPoints: 0 }), false, 'real Mac stays desktop');
+  // Desktop / laptop (even a touchscreen laptop with a fine pointer and hover) never gets the mobile UI.
+  assert.equal(MOB.detectMobile({ userAgent: windowsDesktop, finePointer: true }), false);
+  assert.equal(MOB.detectMobile({
+    userAgent: windowsDesktop, maxTouchPoints: 10, finePointer: true, coarsePointer: true, noHover: false,
+    screenWidth: 1920, screenHeight: 1080, width: 1280, height: 720,
+  }), false);
+  // Stripped-down webview user agent: trust coarse pointer + no hover + touch on a small screen.
+  assert.equal(MOB.detectMobile({
+    userAgent: 'Mozilla/5.0', coarsePointer: true, finePointer: false, noHover: true,
+    maxTouchPoints: 5, screenWidth: 390, screenHeight: 844, width: 390, height: 844,
+  }), true);
+});
+
+test('rotate gate: only mobile portrait shows it, landscape / desktop / dismissed do not', () => {
+  assert.equal(MOB.isLandscapeViewport(844, 390), true);
+  assert.equal(MOB.isLandscapeViewport(390, 844), false);
+  assert.equal(MOB.isLandscapeViewport(390, 390), false, 'square is not landscape');
+  assert.equal(MOB.isLandscapeViewport(0, 0), false);
+  assert.equal(MOB.shouldShowRotateScreen({ isMobile: true, width: 390, height: 844 }), true, 'mobile portrait blocked');
+  assert.equal(MOB.shouldShowRotateScreen({ isMobile: true, width: 844, height: 390 }), false, 'mobile landscape plays');
+  assert.equal(MOB.shouldShowRotateScreen({ isMobile: false, width: 800, height: 1200 }), false, 'desktop never gated');
+  assert.equal(MOB.shouldShowRotateScreen({ isMobile: true, width: 390, height: 844, dismissed: true }), false, 'Play in portrait fallback');
+  assert.equal(MOB.shouldShowRotateScreen({ isMobile: true, width: 0, height: 0 }), false);
+});
+
+test('touch input: throttle / brake / steering work with multiple fingers and stop immediately on release', () => {
+  const hadWindow = 'window' in globalThis;
+  const prevWindow = globalThis.window;
+  globalThis.window = { addEventListener() {} };
+  try {
+    const handlers = {};
+    const target = {
+      addEventListener(type, fn) { (handlers[type] ||= []).push(fn); },
+      fire(type, e) { for (const fn of handlers[type] || []) fn(e); },
+    };
+    const input = new Input(target);
+    // Touch states are ignored while not driving; keyboard behaviour is unchanged.
+    input.setTouch('throttle', true);
+    input.update(0.1);
+    assert.equal(input.throttle, 0, 'no throttle before the journey starts');
+    input.enabled = true;
+
+    // Steering left + throttle with two thumbs at once.
+    input.setTouch('left', true);
+    input.setTouch('throttle', true);
+    let prevSteer = 0;
+    for (let i = 0; i < 12; i++) {
+      input.update(1 / 60);
+      assert.ok(input.steer >= prevSteer - 1e-12, 'steering eases in smoothly');
+      prevSteer = input.steer;
+    }
+    assert.ok(input.steer > 0.4, `left steer ${input.steer}`);
+    assert.ok(input.throttle > 0.7, `throttle ${input.throttle}`);
+
+    // Releasing the throttle stops acceleration at once, without affecting steering.
+    input.setTouch('throttle', false);
+    assert.equal(input.throttle, 0, 'throttle stops immediately');
+    assert.equal(input.thr, 0);
+    assert.ok(input.steer > 0.4, 'other finger keeps steering');
+    input.update(1 / 60);
+    assert.equal(input.throttle, 0);
+
+    // Steering right while left is released reverses the wheel direction and re-centres on release.
+    input.setTouch('left', false);
+    input.setTouch('right', true);
+    for (let i = 0; i < 40; i++) input.update(1 / 60);
+    assert.ok(input.steer < -0.85, `right steer ${input.steer}`);
+    input.setTouch('right', false);
+    for (let i = 0; i < 90; i++) input.update(1 / 60);
+    assert.ok(Math.abs(input.steer) < 1e-6, 'wheel returns to centre after release');
+
+    // Brake / reverse pedal also drops immediately on release.
+    input.setTouch('brake', true);
+    input.update(0.1);
+    assert.ok(input.brake > 0.4, `brake ${input.brake}`);
+    input.setTouch('brake', false);
+    assert.equal(input.brake, 0, 'brake stops immediately');
+    assert.equal(input.brk, 0);
+
+    // A held keyboard key keeps working alongside touch: letting go of the button does not cut it off.
+    target.fire('keydown', { code: 'KeyW', repeat: false, preventDefault() {} });
+    input.update(0.15);
+    const keyThr = input.thr;
+    assert.ok(keyThr > 0.3, 'keyboard W still accelerates');
+    input.setTouch('throttle', true);
+    input.setTouch('throttle', false);
+    assert.ok(input.thr >= keyThr - 1e-9, 'keyboard throttle survives touch release');
+    target.fire('keyup', { code: 'KeyW' });
+    for (let i = 0; i < 120; i++) input.update(1 / 60);
+    assert.equal(input.throttle, 0, 'keyboard release eases off as before');
+
+    // One-shot buttons queue actions and reset clears everything (pause / blur cannot leave stuck input).
+    input.trigger('pause');
+    assert.equal(input.wasPressed('pause'), true);
+    assert.equal(input.wasPressed('pause'), false, 'one-shot is consumed once');
+    input.setTouch('throttle', true);
+    input.setTouch('horn', true);
+    assert.equal(input.horn, true);
+    input.reset();
+    assert.equal(input.horn, false);
+    assert.equal(input.throttle, 0);
+    assert.equal(input.steer, 0);
+    input.enabled = false;
+  } finally {
+    if (hadWindow) globalThis.window = prevWindow;
+    else delete globalThis.window;
+  }
+});
+
 console.log(`\n${passed} tests passed`);

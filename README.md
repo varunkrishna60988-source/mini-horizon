@@ -1,6 +1,6 @@
 # MINI HORIZON
 
-A realistic-style 3D open-world driving simulator for the desktop browser, built with
+A realistic-style 3D open-world driving simulator for desktop and mobile browsers, built with
 **Three.js**, **JavaScript**, **HTML/CSS** and **Vite**. No game engine.
 
 One continuous drive of about 11.5 km that loops back to the start, so the road never ends: a city
@@ -23,7 +23,7 @@ Production build: `npm run build` (output in `dist/`). Needs Node 18+ and a brow
 Tests (no browser needed):
 
 ```bash
-npm test                          # 57 logic tests + 5 camera tests: route, terrain, physics, economy, distance rewards, saves, signals, day/night cycle, automatic weather, automatic headlights, graphics presets and auto governor, full-loop autopilot
+npm test                          # 60 logic tests + 5 camera tests: route, terrain, physics, economy, distance rewards, saves, signals, day/night cycle, automatic weather, automatic headlights, mobile detection and touch input, graphics presets and auto governor, full-loop autopilot
 node tests/carshape.test.mjs      # car body geometry: closed mesh, symmetric, continuous roof, wheel arches
 node tests/imports.check.mjs      # every import resolves to a real export
 ```
@@ -41,6 +41,42 @@ node tests/imports.check.mjs      # every import resolves to a real export
 | E | Hold beside a pump to refuel |
 | R | Roadside tow (5 L) when the tank is empty |
 | Esc / P | Pause |
+
+On a phone or tablet the keyboard hints are replaced by touch controls (see below). Desktop and
+laptop browsers keep the keyboard controls, with no mobile buttons, rotate screens or forced
+fullscreen.
+
+## Playing on a phone or tablet
+
+* **Detection:** only phones and tablets get the mobile layer (`src/core/mobile.js`): iPhone / iPod,
+  Android phones and tablets, iPadOS (including its desktop user agent), and touch-first devices with
+  a coarse pointer and no hover. Desktop and mouse/trackpad laptops — including touchscreen laptops —
+  never see the mobile UI.
+* **Automatic landscape and fullscreen:** on load and on the first real tap, the game asks for
+  fullscreen and locks the orientation to landscape where the browser supports it (Android Chrome,
+  Edge, Samsung Internet and most in-app browsers). Every unsupported or rejected request fails
+  quietly and is retried on the next tap, so pages loaded inside Instagram Stories, the Instagram
+  bio browser, WhatsApp or Facebook webviews keep working even when those webviews block fullscreen
+  or orientation locking.
+* **Rotate screen:** whenever a mobile device is still in a portrait viewport, a full-screen
+  “Rotate your phone to play” card blocks gameplay and shows an animated rotating phone. It
+  disappears automatically as soon as the viewport becomes landscape, and rotating to portrait
+  mid-drive pauses the car and resumes the drive when the phone turns back. When fullscreen is
+  unavailable (for example iPhone Safari) the fullscreen button is hidden. **Play in portrait**
+  dismisses the gate and lays out the HUD and controls for a tall screen, so the game is playable
+  even with rotation lock on or in a webview that refuses to rotate.
+* **Touch controls:** semi-transparent circular buttons sit in the bottom corners — **← →** on the
+  left for steering and **↑** (accelerate) / **↓** (brake, then reverse) on the right. Small utility
+  buttons along the top centre handle pause, camera, weather and horn; **Refuel** (hold) and **Tow**
+  (tap) appear only when they are relevant. Buttons have a clear pressed state, use safe-area insets
+  and scale with the viewport. The HUD lifts above the pedals so the car, fuel, speed, minimap and
+  wallet stay visible, and the pause / how-to-play screens are compacted for short landscape screens.
+* **Input correctness:** buttons use Pointer Events with per-pointer tracking, so several thumbs can
+  hold different buttons at once (for example steering left while accelerating). Releasing a button
+  — including pointer cancel, lost capture, window blur, pausing or rotating the phone — stops that
+  input at once, and throttle / brake drop to zero immediately. Menu panes remain scrollable; while
+  driving, page scroll, pull-to-refresh, pinch zoom, long-press menus and text selection are
+  suppressed.
 
 ## The game
 
@@ -220,6 +256,12 @@ hand resets that memory. Paused frames, hidden tabs and long stalls are ignored.
   described above. For reference, in the earlier state of the project a composer frame at night took
   about 57 ms with ~1,785 draw calls and the 62 streetlights added roughly 83 k triangles and 6 draw
   calls when all were drawn.
+* **Mobile testing limits:** the mobile layer was checked in Chromium with mobile device emulation
+  (Android and iPhone user agents, portrait and landscape viewports, multi-touch at 844×390 and
+  390×844) and with unit tests for device detection and touch input. Real-device behaviour still
+  depends on the browser: iOS Safari has no fullscreen or orientation-lock API, so it relies on the
+  rotate screen and **Play in portrait**; some in-app webviews reject fullscreen or orientation lock
+  even after a tap, in which case the same fallbacks take over.
 * Starting takes a few seconds while terrain, city and textures are generated.
 
 ## Project layout
@@ -227,10 +269,10 @@ hand resets that memory. Paused frames, hidden tabs and long stalls are ignored.
 ```
 index.html              HUD markup and canvas
 src/main.js             entry point
-src/core/               constants, input, audio, LocalStorage save, graphics presets and auto governor
+src/core/               constants, keyboard/touch input, mobile detection helpers, audio, LocalStorage save, graphics presets and auto governor
 src/game/               route, layout, terrain, physics, colliders, signal timing, economy, car shape/model, headlights, cameras, weather cycle, game loop
 src/world/              terrain, roads, bridge, city buildings & landmarks, living traffic/signals/pedestrians,
                         stations, vegetation, sky, HDR environment, post-processing
-src/ui/                 menus, HUD, minimap
+src/ui/                 menus, HUD, minimap, mobile shell (fullscreen / rotate gate / touch controls)
 tests/                  logic, car-shape and import tests
 ```

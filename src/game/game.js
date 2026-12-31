@@ -35,6 +35,7 @@ import { qualityProfile, detectDefaultTier, AutoQuality, validQuality } from '..
 import { Hud } from '../ui/hud.js';
 import { Minimap } from '../ui/minimap.js';
 import { Menus } from '../ui/menus.js';
+import { MobileShell, TouchControls } from '../ui/mobile.js';
 
 export class Game {
   constructor() {
@@ -46,6 +47,10 @@ export class Game {
     this.audio = new GameAudio();
     this.hud = new Hud();
     this.fade = document.getElementById('fade');
+    // Mobile phones/tablets: automatic landscape gate (created before the slow world build so
+    // the rotate prompt can appear immediately) and the on-screen touch controls (inert on desktop).
+    this.mobileShell = new MobileShell(this);
+    this.touchControls = new TouchControls(this);
 
     this._initRenderer();
     this._initQuality();
@@ -98,6 +103,23 @@ export class Game {
     this.accumulator = 0;
 
     window.addEventListener('resize', () => this._resize());
+    window.addEventListener('orientationchange', () => {
+      // Some mobile browsers report the old viewport size during the event: re-measure now
+      // and once more after the rotation animation settles.
+      this._resize();
+      setTimeout(() => this._resize(), 150);
+    });
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', () => this._resize());
+    if (window.screen && window.screen.orientation && window.screen.orientation.addEventListener) {
+      window.screen.orientation.addEventListener('change', () => this._resize());
+    }
+    // Touch hygiene during gameplay: no page scrolling / pull-to-refresh / pinch-zoom / long-press
+    // menus. Menu panels stay scrollable because this only blocks while actually driving.
+    document.addEventListener('touchmove', (e) => {
+      if (this.mode === 'playing') e.preventDefault();
+    }, { passive: false });
+    document.addEventListener('gesturestart', (e) => e.preventDefault());
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.mode === 'playing') this.pause();
     });
@@ -191,6 +213,7 @@ export class Game {
   }
 
   _resize() {
+    if (!this.renderer) return;
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
     const pr = this._effectivePixelRatio();
@@ -306,6 +329,7 @@ export class Game {
       this.world.weather.resetAuto(true);
       this.mode = 'playing';
       this.hud.show();
+      this.touchControls?.setDriving(true);
       this.audio.startEngine();
       this.hud.toast(saved ? 'Welcome back. Drive safe.' : 'Your journey begins. Enjoy the road.', 3800);
       if (!saved) this.save(false); // create the first save so Continue is available
@@ -315,6 +339,7 @@ export class Game {
   pause() {
     if (this.mode !== 'playing') return;
     this.mode = 'paused';
+    this.touchControls?.setDriving(false);
     this.input.enabled = false;
     this.input.reset();
     this.audio.silenceAll();
@@ -328,12 +353,14 @@ export class Game {
     this.input.reset();
     this.input.enabled = true;
     this.mode = 'playing';
+    this.touchControls?.setDriving(true);
     this.last = performance.now();
   }
 
   quitToMenu() {
     this.save(false);
     this._fadeThen(() => {
+      this.touchControls?.setDriving(false);
       this.hud.hide();
       this.input.enabled = false;
       this.mode = 'menu';
@@ -515,6 +542,7 @@ export class Game {
     const s = this.state;
     const car = this.car;
     const inp = this.input;
+    const mobile = !!(this.mobileShell && this.mobileShell.isMobile);
 
     // ---- one-key actions ----
     if (inp.wasPressed('pause')) {
@@ -597,14 +625,23 @@ export class Game {
         else if (r.reason === 'broke') this._finishPump('Out of money');
       } else {
         if (this.pumping) this._finishPump(null);
-        prompt = `Hold <b>E</b> to refuel · ₹${FUEL_PRICE} per litre`;
+        prompt = mobile
+          ? `Hold <b>REFUEL</b> to refuel · ₹${FUEL_PRICE} per litre`
+          : `Hold <b>E</b> to refuel · ₹${FUEL_PRICE} per litre`;
       }
     }
     if (this.pumping && (!station || !inp.refuel)) this._finishPump(null);
 
     if (!engineHasFuel(s) && !this.pumping) {
-      prompt = station && s.wallet >= 0.5 ? `Out of fuel · hold <b>E</b> to refuel` : 'Out of fuel · press <b>R</b> for a roadside tow';
+      if (station && s.wallet >= 0.5) prompt = mobile ? 'Out of fuel · hold <b>REFUEL</b> to refuel' : 'Out of fuel · hold <b>E</b> to refuel';
+      else prompt = mobile ? 'Out of fuel · tap <b>TOW</b> for a roadside tow' : 'Out of fuel · press <b>R</b> for a roadside tow';
     }
+
+    // Mobile-only contextual buttons: REFUEL (hold) at a pump, TOW (tap) when empty.
+    this.touchControls?.updateContext({
+      refuel: !!(station && stopped && s.fuel < TANK_CAPACITY - 0.0001 && s.wallet >= 0.5),
+      rescue: !engineHasFuel(s),
+    });
 
     // ---- fuel warnings ----
     if (s.fuel <= LOW_FUEL_WARNING && s.fuel > 0.0001 && !this.lowFuelAnnounced) {
@@ -616,7 +653,9 @@ export class Game {
     }
     if (!engineHasFuel(s) && !this.emptyAnnounced) {
       this.emptyAnnounced = true;
-      this.hud.toast('Out of fuel! Coast to a station, or press R for a tow.', 5000);
+      this.hud.toast(mobile
+        ? 'Out of fuel! Coast to a station, or tap TOW for a tow.'
+        : 'Out of fuel! Coast to a station, or press R for a tow.', 5000);
       this.audio.warning();
     } else if (engineHasFuel(s)) {
       this.emptyAnnounced = false;
