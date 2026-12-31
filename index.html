@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#F4F1EA" />
+    <title>MINI HORIZON</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23F4F1EA'/%3E%3Ccircle cx='16' cy='20' r='7' fill='%23E8A45B'/%3E%3Cpath d='M2 22h28' stroke='%2355585C' stroke-width='3'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+
+    <!-- In-game HUD -->
+    <div id="hud" class="hidden">
+      <div class="hud-top-left">
+        <canvas class="hud-minimap" id="hud-minimap" width="176" height="176" aria-label="Minimap"></canvas>
+        <div class="hud-station" id="hud-station">Next station · 300 m</div>
+      </div>
+
+      <div class="hud-top-right">
+        <div class="hud-wallet"><span class="hud-label">Wallet</span><span id="hud-wallet">₹1,000</span></div>
+      </div>
+
+      <div class="hud-bottom-left">
+        <div class="hud-fuel">
+          <div class="hud-fuel-row">
+            <span class="hud-label">Fuel</span>
+            <span id="hud-fuel-text">30.0 / 50 L</span>
+          </div>
+          <div class="hud-bar"><div id="hud-fuel-bar"></div></div>
+        </div>
+      </div>
+
+      <div class="hud-bottom-right">
+        <div class="hud-speed"><span id="hud-speed">0</span><small id="hud-speed-unit">km/h</small></div>
+        <div class="hud-gear" id="hud-gear">N</div>
+      </div>
+
+      <div class="hud-prompt hidden" id="hud-prompt"></div>
+      <div class="hud-toast hidden" id="hud-toast"></div>
+      <div class="hud-keys">C camera · H horn · Space handbrake · Esc pause</div>
+    </div>
+
+    <!-- Menus -->
+    <div id="loading" class="loading"><div>Mini Horizon<div class="bar"><i></i></div></div></div>
+    <div id="menu-layer" class="overlay"></div>
+    <div id="fade" class="fade"></div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
