@@ -5,13 +5,59 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#F4F1EA" />
     <meta name="google-site-verification" content="4zU23A9snJo8AtJh8rkterqUV_CZhVhW_fJembwbKmM" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <title>Mini Horizon – Free 3D Open-World Driving Game</title>
     <meta
       name="description"
       content="Play Mini Horizon free in your desktop browser: a peaceful 3D open-world driving simulator with city streets, mountain passes, weather, day/night and fuel stops."
     />
     <link rel="canonical" href="https://mini-horizon.vercel.app/" />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23F4F1EA'/%3E%3Ccircle cx='16' cy='20' r='7' fill='%23E8A45B'/%3E%3Cpath d='M2 22h28' stroke='%2355585C' stroke-width='3'/%3E%3C/svg%3E" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Mini Horizon" />
+    <meta property="og:title" content="Mini Horizon – Free 3D Open-World Driving Game" />
+    <meta property="og:description" content="Play Mini Horizon free in your desktop browser: a peaceful 3D open-world driving simulator with city streets, mountain passes, weather, day/night and fuel stops." />
+    <meta property="og:url" content="https://mini-horizon.vercel.app/" />
+    <meta property="og:image" content="https://mini-horizon.vercel.app/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Mini Horizon – Free 3D Open-World Driving Simulator" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Mini Horizon – Free 3D Open-World Driving Game" />
+    <meta name="twitter:description" content="Play Mini Horizon free in your desktop browser: a peaceful 3D open-world driving simulator with city streets, mountain passes, weather, day/night and fuel stops." />
+    <meta name="twitter:image" content="https://mini-horizon.vercel.app/og-image.png" />
+    <meta name="twitter:image:alt" content="Mini Horizon – Free 3D Open-World Driving Simulator" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://mini-horizon.vercel.app/#website",
+            "url": "https://mini-horizon.vercel.app/",
+            "name": "Mini Horizon",
+            "description": "Free 3D open-world driving simulator for desktop browsers.",
+            "inLanguage": "en"
+          },
+          {
+            "@type": "VideoGame",
+            "@id": "https://mini-horizon.vercel.app/#game",
+            "name": "Mini Horizon",
+            "url": "https://mini-horizon.vercel.app/",
+            "description": "Play Mini Horizon free in your desktop browser: a peaceful 3D open-world driving simulator with city streets, mountain passes, weather, day/night and fuel stops.",
+            "genre": ["Driving", "Open world"],
+            "gamePlatform": "Web browser",
+            "operatingSystem": "Desktop or laptop browser",
+            "applicationCategory": "GameApplication",
+            "inLanguage": "en",
+            "isAccessibleForFree": true,
+            "playMode": "SinglePlayer",
+            "image": "https://mini-horizon.vercel.app/og-image.png"
+          }
+        ]
+      }
+    </script>
     <style>
       /* PC-only gate: shown instantly on phones/tablets before any game code or 3D engine loads. */
       #pc-only { display: none; }
@@ -24,18 +70,27 @@
       }
       html.pc-only-device body > :not(#pc-only) { display: none !important; }
       html.pc-only-device #pc-only {
-        display: flex;
+        display: block;
         position: fixed;
         inset: 0;
         z-index: 10000;
-        align-items: center;
-        justify-content: center;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
         text-align: center;
-        padding: calc(28px + env(safe-area-inset-top, 0px)) calc(24px + env(safe-area-inset-right, 0px)) calc(28px + env(safe-area-inset-bottom, 0px)) calc(24px + env(safe-area-inset-left, 0px));
+        padding: calc(40px + env(safe-area-inset-top, 0px)) calc(20px + env(safe-area-inset-right, 0px)) calc(32px + env(safe-area-inset-bottom, 0px)) calc(20px + env(safe-area-inset-left, 0px));
         background: radial-gradient(circle at 50% 34%, #fbf9f4 0%, #f4f1ea 60%, #ebe6da 100%);
         color: #292d32;
         font-family: 'Helvetica Neue', 'Segoe UI', Helvetica, Arial, sans-serif;
         -webkit-font-smoothing: antialiased;
+      }
+      html.pc-only-device #pc-only .pc-only-page {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: clamp(24px, 6vw, 40px);
+        max-width: 760px;
+        margin: 0 auto;
       }
       html.pc-only-device #pc-only .pc-only-card {
         display: flex;
@@ -43,6 +98,7 @@
         align-items: center;
         gap: 14px;
         max-width: 560px;
+        padding-top: clamp(8px, 4vh, 40px);
       }
       html.pc-only-device #pc-only .pc-only-sun {
         width: clamp(48px, 14vw, 64px);
@@ -53,19 +109,91 @@
         margin-bottom: 8px;
         flex: 0 0 auto;
       }
-      html.pc-only-device #pc-only h1 {
+      html.pc-only-device #pc-only .pc-only-card h1 {
         margin: 0;
         font-size: clamp(25px, 7vw, 40px);
         line-height: 1.18;
         font-weight: 600;
         letter-spacing: -0.01em;
       }
-      html.pc-only-device #pc-only p {
+      html.pc-only-device #pc-only .pc-only-card p {
         margin: 0;
         font-size: clamp(15px, 4.2vw, 19px);
         line-height: 1.55;
         opacity: 0.72;
       }
+      html.pc-only-device #pc-only .pc-only-guide {
+        width: 100%;
+        box-sizing: border-box;
+        text-align: left;
+        background: rgba(255, 255, 255, 0.64);
+        border: 1px solid rgba(41, 45, 50, 0.08);
+        border-radius: 20px;
+        padding: clamp(20px, 5vw, 36px);
+        box-shadow: 0 10px 30px rgba(41, 45, 50, 0.08);
+        font-size: 16px;
+        line-height: 1.65;
+      }
+      html.pc-only-device #pc-only .pc-only-guide h2 {
+        margin: 28px 0 10px;
+        font-size: clamp(20px, 5vw, 26px);
+        line-height: 1.25;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      html.pc-only-device #pc-only .pc-only-guide h2:first-child { margin-top: 0; }
+      html.pc-only-device #pc-only .pc-only-guide h3 {
+        margin: 18px 0 4px;
+        font-size: 17px;
+        line-height: 1.35;
+        font-weight: 600;
+      }
+      html.pc-only-device #pc-only .pc-only-guide p {
+        margin: 0 0 12px;
+        opacity: 0.82;
+      }
+      html.pc-only-device #pc-only .pc-only-guide ul {
+        margin: 0 0 16px;
+        padding-left: 1.25em;
+      }
+      html.pc-only-device #pc-only .pc-only-guide li {
+        margin-bottom: 6px;
+        opacity: 0.82;
+      }
+      html.pc-only-device #pc-only .pc-only-guide table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 10px 0 18px;
+        font-size: 15px;
+      }
+      html.pc-only-device #pc-only .pc-only-guide th,
+      html.pc-only-device #pc-only .pc-only-guide td {
+        text-align: left;
+        vertical-align: top;
+        padding: 8px 10px;
+        border-bottom: 1px solid rgba(41, 45, 50, 0.1);
+      }
+      html.pc-only-device #pc-only .pc-only-guide th {
+        width: 40%;
+        font-weight: 600;
+      }
+      html.pc-only-device #pc-only .pc-only-guide td { opacity: 0.82; }
+      html.pc-only-device #pc-only kbd {
+        display: inline-block;
+        padding: 1px 7px;
+        border-radius: 5px;
+        background: #292d32;
+        color: #fff;
+        font: inherit;
+        font-size: 13px;
+      }
+      html.pc-only-device #pc-only .pc-only-footer {
+        text-align: center;
+        font-size: 13px;
+        line-height: 1.5;
+        opacity: 0.55;
+      }
+      html.pc-only-device #pc-only .pc-only-footer p { margin: 0; }
     </style>
     <script>
       // Detect phones/tablets (including Instagram / WhatsApp in-app browsers and iPadOS desktop UA)
@@ -104,12 +232,71 @@
     </script>
   </head>
   <body>
-    <!-- PC-only message for phones and tablets -->
-    <div id="pc-only" role="alert" aria-live="assertive">
-      <div class="pc-only-card">
-        <div class="pc-only-sun" aria-hidden="true"></div>
-        <h1>Mini Horizon is a PC game</h1>
-        <p>Please open this link on a desktop or laptop to play.</p>
+    <!-- PC-only message and game information for phones and tablets -->
+    <div id="pc-only">
+      <div class="pc-only-page">
+        <header class="pc-only-card" role="alert" aria-live="assertive">
+          <div class="pc-only-sun" aria-hidden="true"></div>
+          <h1>Mini Horizon is a PC game</h1>
+          <p>Please open this link on a desktop or laptop to play.</p>
+        </header>
+
+        <main class="pc-only-guide">
+          <h2>Mini Horizon – Free 3D Open-World Driving Simulator</h2>
+          <p>Mini Horizon is a free 3D open-world driving game that runs in a desktop or laptop web browser. Built with Three.js, JavaScript, HTML and CSS, it offers a peaceful continuous drive around an 11.5 km loop with no download and no account required.</p>
+
+          <h2>Game Features</h2>
+          <ul>
+            <li>One continuous 11.5 km road that loops through five regions</li>
+            <li>Harbor City, Lakeside Coast, Pine Forest, Mountain Pass and Sunset Desert</li>
+            <li>Automatic day and night cycle with a 10-minute full day</li>
+            <li>Changing weather: clear skies, light rain, cloudy and heavy rain</li>
+            <li>AI traffic, pedestrians and working traffic signals</li>
+            <li>Fuel gauge, petrol stations, wallet and distance rewards</li>
+            <li>First-person and third-person camera views</li>
+            <li>Automatic saving and selectable graphics quality presets</li>
+          </ul>
+
+          <h2>How to Play</h2>
+          <p>Drive using the keyboard. Starting fuel is 30 litres in a 50-litre tank, and you begin with ₹1,000. Hold E beside a petrol pump to refuel at ₹100 per litre. Each new region pays ₹1,000, and every kilometre driven pays ₹250.</p>
+          <table>
+            <tbody>
+              <tr><th scope="row"><kbd>W</kbd> / <kbd>↑</kbd></th><td>Accelerate</td></tr>
+              <tr><th scope="row"><kbd>S</kbd> / <kbd>↓</kbd></th><td>Brake, then reverse</td></tr>
+              <tr><th scope="row"><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></th><td>Steer left and right</td></tr>
+              <tr><th scope="row"><kbd>Space</kbd></th><td>Handbrake (hold in a turn to drift)</td></tr>
+              <tr><th scope="row"><kbd>C</kbd></th><td>Switch first-person and third-person camera</td></tr>
+              <tr><th scope="row"><kbd>V</kbd></th><td>Skip to the next weather condition</td></tr>
+              <tr><th scope="row"><kbd>H</kbd></th><td>Horn</td></tr>
+              <tr><th scope="row"><kbd>E</kbd></th><td>Hold beside a pump to refuel</td></tr>
+              <tr><th scope="row"><kbd>R</kbd></th><td>Call a tow when the tank is empty</td></tr>
+              <tr><th scope="row"><kbd>Esc</kbd> / <kbd>P</kbd></th><td>Pause menu</td></tr>
+            </tbody>
+          </table>
+
+          <h2>Five Regions to Explore</h2>
+          <ul>
+            <li><strong>Harbor City</strong> – city streets with traffic, pedestrians, traffic lights and landmarks.</li>
+            <li><strong>Lakeside Coast</strong> – coastal scenery and rolling roads outside the city.</li>
+            <li><strong>Pine Forest</strong> – forested roads lined with trees.</li>
+            <li><strong>Mountain Pass</strong> – sweeping mountain bends, climbs and a viewpoint.</li>
+            <li><strong>Sunset Desert</strong> – open desert plains and long straights.</li>
+          </ul>
+
+          <h2>Frequently Asked Questions</h2>
+          <h3>Is Mini Horizon free to play?</h3>
+          <p>Yes. Mini Horizon is free to play in a desktop or laptop browser. There is no download and no account is required.</p>
+          <h3>Can I play Mini Horizon on a phone or tablet?</h3>
+          <p>Mini Horizon is designed for desktop and laptop browsers with a keyboard. Phones and tablets show this information page instead of loading the 3D game.</p>
+          <h3>Does Mini Horizon save my progress?</h3>
+          <p>Yes. Your fuel, wallet, odometer, discovered regions and settings are saved automatically in your browser using local storage.</p>
+          <h3>What do I need to play?</h3>
+          <p>A desktop or laptop with a recent browser that supports WebGL, a keyboard, and a mouse or trackpad. The 3D game only loads on desktop and laptop devices.</p>
+        </main>
+
+        <footer class="pc-only-footer">
+          <p>Mini Horizon is a free browser game made with HTML, CSS, JavaScript, Three.js and Vite.</p>
+        </footer>
       </div>
     </div>
 
