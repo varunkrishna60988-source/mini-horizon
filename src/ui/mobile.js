@@ -1,12 +1,14 @@
 // Mobile-only experience layer:
-//   MobileShell  - detects phones/tablets, asks for fullscreen + landscape orientation when the
-//                  browser allows it, and shows the "Rotate your phone to play" gate when the
-//                  viewport is still portrait. Works with in-app browsers (Instagram, WhatsApp,
-//                  Facebook...) where fullscreen / orientation lock are often unavailable.
-//   TouchControls - on-screen steering / pedals + small utility buttons, bound with Pointer
+//   MobileShell  - detects phones/tablets, quietly asks for fullscreen + landscape orientation
+//                  whenever the browser allows it, and lays the game out as a sideways
+//                  landscape stage when the viewport is still portrait. No blocking popup:
+//                  auto-rotation off, Instagram / WhatsApp in-app browsers and phones without
+//                  fullscreen or orientation-lock APIs all keep playing in a full-screen
+//                  landscape layout.
+//   TouchControls - large on-screen steering / pedals + utility buttons, bound with Pointer
 //                  Events so several fingers can hold different buttons at the same time.
 
-import { detectMobile, readMobileEnv, isLandscapeViewport, shouldShowRotateScreen } from '../core/mobile.js';
+import { detectMobile, readMobileEnv, mobileStage } from '../core/mobile.js';
 
 export class MobileShell {
   constructor(game) {
@@ -14,19 +16,13 @@ export class MobileShell {
     this.env = readMobileEnv();
     this.isMobile = detectMobile(this.env);
     this.active = this.isMobile;
-    this.dismissed = false; // "Play in portrait" chosen
-    this.autoPaused = false; // overlay appeared mid-drive, remember to resume afterwards
-    this._lastShow = false;
-    this._gestureAttempts = 0;
-    this._locked = false;
-    this._locking = false;
-
-    this.overlay = document.getElementById('rotate-screen');
-    this.fsBtn = document.getElementById('rotate-fullscreen-btn');
-    this.continueBtn = document.getElementById('rotate-continue-btn');
+    this.stage = { width: 0, height: 0, rotated: false };
+    this._locked = false; // orientation lock is active
+    this._locking = false; // an orientation lock request is in flight
 
     if (!this.isMobile) {
-      document.body.classList.remove('is-mobile');
+      document.body.classList.remove('is-mobile', 'ml-rot');
+      document.documentElement.classList.remove('is-mobile', 'ml-rot');
       return;
     }
     document.body.classList.add('is-mobile');
@@ -39,27 +35,16 @@ export class MobileShell {
     this._canLock = !!((typeof screen !== 'undefined' && screen.orientation && typeof screen.orientation.lock === 'function')
       || (typeof screen !== 'undefined' && (screen.lockOrientation || screen.mozLockOrientation || screen.msLockOrientation)));
 
-    if (this.fsBtn) {
-      if (!this._canFullscreen && !this._canLock) this.fsBtn.classList.add('hidden');
-      else this.fsBtn.textContent = this._canFullscreen ? 'Enter fullscreen' : 'Lock landscape';
-      this.fsBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        this.tryImmersive(true);
-      });
-    }
-    if (this.continueBtn) {
-      this.continueBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        this.dismissed = true;
-        this._update();
-      });
-    }
-
     this._onLayout = () => this._update();
     window.addEventListener('resize', this._onLayout);
-    window.addEventListener('orientationchange', this._onLayout);
+    window.addEventListener('orientationchange', () => {
+      // Some mobile browsers report the old viewport size during the event: re-measure now
+      // and once more after the rotation animation settles.
+      this._onLayout();
+      setTimeout(this._onLayout, 150);
+    });
     if (window.visualViewport) window.visualViewport.addEventListener('resize', this._onLayout);
-    if (screen.orientation && screen.orientation.addEventListener) {
+    if (typeof screen !== 'undefined' && screen.orientation && screen.orientation.addEventListener) {
       screen.orientation.addEventListener('change', this._onLayout);
     }
     const onFullscreenChange = () => {
@@ -70,46 +55,27 @@ export class MobileShell {
     document.addEventListener('fullscreenchange', onFullscreenChange);
     document.addEventListener('webkitfullscreenchange', onFullscreenChange);
 
-    // Fullscreen and orientation lock require a user gesture on most mobile browsers.
-    // A trusted "click" is accepted as a user gesture everywhere (pointerdown is not on
-    // several Android browsers), so the first real tap (usually "Start Journey") retries.
-    // Taps inside the rotate gate are ignored: its own buttons handle fullscreen / portrait.
-    this._onFirstGesture = (e) => {
-      const t = e.target;
-      if (t && typeof t.closest === 'function' && t.closest('#rotate-screen')) return;
-      this.tryImmersive(false);
-    };
-    this._gestureEvents = ['click'];
-    for (const ev of this._gestureEvents) {
-      window.addEventListener(ev, this._onFirstGesture, { capture: true, passive: true });
-    }
-
     this._update(true);
-    // Best-effort attempt as soon as the game opens. Browsers that require a gesture reject
-    // it silently; the gesture listeners above retry on the first tap.
-    try { this.tryImmersive(false); } catch { /* ignore */ }
+    // Best-effort attempt as soon as the game opens. Browsers that need a user gesture
+    // reject it silently; onPlayGesture() retries from the first tap on Play / Resume.
+    try { this.tryImmersive(); } catch { /* ignore */ }
   }
 
   _isFullscreen() {
     return !!(document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement);
   }
 
-  /** Remove the first-gesture retry listeners once immersive mode succeeded or gave up. */
-  _removeGestureListeners() {
-    if (!this._gestureEvents) return;
-    for (const ev of this._gestureEvents) {
-      window.removeEventListener(ev, this._onFirstGesture, { capture: true });
-    }
-    this._gestureEvents = null;
+  /**
+   * Called synchronously from the Play / Continue / Resume button click, so the browser sees
+   * a real user gesture. Enters fullscreen (if not already) and locks landscape where supported.
+   * Every unsupported / rejected path is swallowed; the layout fallback keeps working.
+   */
+  onPlayGesture() {
+    this.tryImmersive();
   }
 
-  /**
-   * Ask for fullscreen and a landscape orientation lock. Safe to call from a load or a tap:
-   * every unsupported / rejected path is swallowed and the CSS fallback takes over.
-   */
-  tryImmersive(fromButton = false) {
+  tryImmersive() {
     if (!this.isMobile) return;
-    this._gestureAttempts++;
     try {
       if (!this._isFullscreen()) {
         const root = document.documentElement;
@@ -119,25 +85,19 @@ export class MobileShell {
           try { res = req.call(root); } catch { res = null; }
           if (res && typeof res.then === 'function') {
             res.then(() => {
-              this._lockLandscape();
-              this._removeGestureListeners();
               this._update();
-            }, () => { /* rejected (no gesture / blocked by in-app browser): fallback stays */ });
-          } else {
-            this._lockLandscape();
-            this._removeGestureListeners();
-            this._update();
+              this._lockLandscape();
+            }, () => {
+              // Fullscreen rejected (e.g. in-app browser): try the orientation lock anyway,
+              // then rely on the sideways landscape stage.
+              this._lockLandscape();
+            });
+            return;
           }
-        } else {
-          // No fullscreen API (e.g. iPhone Safari): orientation lock may still be present.
-          this._lockLandscape();
         }
-      } else {
-        this._lockLandscape();
       }
+      this._lockLandscape();
     } catch { /* never let immersive requests break the game */ }
-    if (fromButton) this._removeGestureListeners();
-    else if (this._gestureAttempts >= 4) this._removeGestureListeners();
   }
 
   _lockLandscape() {
@@ -146,8 +106,6 @@ export class MobileShell {
     const succeed = () => {
       this._locking = false;
       this._locked = true;
-      this.dismissed = false;
-      this._removeGestureListeners();
       this._update();
     };
     const fail = () => { this._locking = false; };
@@ -156,7 +114,7 @@ export class MobileShell {
       if (so && typeof so.lock === 'function') {
         const p = so.lock('landscape');
         if (p && typeof p.then === 'function') {
-          p.then(succeed, fail); // rejection: overlay / portrait fallback stays in charge
+          p.then(succeed, fail); // rejection: the forced-landscape stage takes over
         } else {
           succeed();
         }
@@ -167,38 +125,52 @@ export class MobileShell {
         : null;
       if (typeof legacy === 'function' && legacy.call(screen, 'landscape') !== false) succeed();
       else fail();
-    } catch { fail(); /* unsupported: CSS rotate gate is the fallback */ }
+    } catch { fail(); /* unsupported: the sideways stage is the fallback */ }
   }
 
+  /**
+   * Re-measure the viewport. On phones/tablets a portrait viewport becomes a sideways
+   * landscape stage (`ml-rot`); a real landscape viewport (after rotating the phone or an
+   * orientation lock) is used as-is. No overlay is ever shown.
+   */
   _update(initial = false) {
     if (!this.isMobile) return;
     const w = window.innerWidth || document.documentElement.clientWidth || 0;
     const h = window.innerHeight || document.documentElement.clientHeight || 0;
-    const landscape = isLandscapeViewport(w, h);
-    const show = shouldShowRotateScreen({ isMobile: true, width: w, height: h, dismissed: this.dismissed });
-    if (this.overlay) {
-      this.overlay.classList.toggle('show', show);
-      this.overlay.setAttribute('aria-hidden', show ? 'false' : 'true');
-    }
-    document.body.classList.toggle('needs-rotate', show);
-    // "Play in portrait" fallback: controls stay usable in a tall viewport.
-    document.body.classList.toggle('portrait-mode', !show && !landscape);
+    const stage = mobileStage({ isMobile: true, width: w, height: h });
+    const changed = initial
+      || stage.rotated !== this.stage.rotated
+      || stage.width !== this.stage.width
+      || stage.height !== this.stage.height;
+    this.stage = stage;
 
-    const changed = show !== this._lastShow;
-    if (changed || initial) {
-      if (show) {
-        // Rotating to portrait mid-drive parks the game until the player turns back.
-        if (this.game.mode === 'playing') {
-          this.autoPaused = true;
-          this.game.pause();
-        }
-      } else if (this.autoPaused) {
-        this.autoPaused = false;
-        if (this.game.mode === 'paused') this.game.resume();
-      }
-      if (this.game.renderer) this.game._resize();
+    const root = document.documentElement;
+    root.classList.toggle('ml-rot', stage.rotated);
+    document.body.classList.toggle('ml-rot', stage.rotated);
+    if (stage.rotated) {
+      root.style.setProperty('--ml-sw', `${stage.width}px`);
+      root.style.setProperty('--ml-sh', `${stage.height}px`);
+    } else {
+      root.style.removeProperty('--ml-sw');
+      root.style.removeProperty('--ml-sh');
     }
-    this._lastShow = show;
+    document.body.classList.remove('needs-rotate', 'portrait-mode');
+
+    if (changed && this.game && this.game._resize) this.game._resize();
+  }
+
+  /** Logical game surface size (landscape on mobile, even when the viewport is portrait). */
+  stageSize() {
+    if (this.isMobile) {
+      const s = this.stage;
+      if (s.width > 0 && s.height > 0) return s;
+      return mobileStage({
+        isMobile: true,
+        width: window.innerWidth || 0,
+        height: window.innerHeight || 0,
+      });
+    }
+    return { width: window.innerWidth || 0, height: window.innerHeight || 0, rotated: false };
   }
 }
 

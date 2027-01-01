@@ -59,14 +59,64 @@ export const GRAPHICS_PRESETS = {
   },
 };
 
+// Mobile presets (phones / tablets only). They keep the same cheap direct-to-canvas
+// pipeline as the desktop presets, but they are tuned for small high-DPI screens:
+//  - a much higher pixel ratio cap and absolute pixel budget, so the framebuffer is rendered
+//    at (close to) the phone's native device pixel ratio instead of a blurry sub-1x image;
+//  - rich sky / vegetation / traffic detail already at the default tier.
+// Desktop presets above are untouched, so desktop graphics stay exactly as they were.
+export const MOBILE_GRAPHICS_PRESETS = {
+  low: {
+    label: 'Low', mobile: true,
+    pixelRatio: 1.5, maxPixels: 900000, msaa: 0, shadows: false, ao: false, bloom: false,
+    skyQuality: 2,
+    vegBuildMs: 1.4, vegLod0: 24, vegLod1: 120, vegLod2: 380, vegUnload: 560,
+    carCull: 160, lampRange: 180, stationRange: 440,
+    rainDensity: 0.6,
+  },
+  medium: {
+    label: 'Medium', mobile: true,
+    pixelRatio: 2, maxPixels: 1600000, msaa: 0, shadows: false, ao: false, bloom: false,
+    skyQuality: 3,
+    vegBuildMs: 1.8, vegLod0: 60, vegLod1: 160, vegLod2: 500, vegUnload: 680,
+    carCull: 210, lampRange: 230, stationRange: 580,
+    rainDensity: 0.85,
+  },
+  high: {
+    label: 'High', mobile: true,
+    pixelRatio: 3, maxPixels: 2600000, msaa: 0, shadows: false, ao: false, bloom: false,
+    skyQuality: 3,
+    vegBuildMs: 2, vegLod0: 80, vegLod1: 190, vegLod2: 580, vegUnload: 800,
+    carCull: 260, lampRange: 270, stationRange: 720,
+    rainDensity: 1,
+  },
+  ultra: {
+    label: 'Ultra', mobile: true,
+    pixelRatio: 3, maxPixels: 3800000, msaa: 0, shadows: false, ao: false, bloom: false,
+    skyQuality: 4,
+    vegBuildMs: 2.3, vegLod0: 96, vegLod1: 215, vegLod2: 660, vegUnload: 880,
+    carCull: 300, lampRange: 300, stationRange: 820,
+    rainDensity: 1,
+  },
+};
+
+// Phones start on the sharp, high-detail mobile tier; the auto governor can still step
+// resolution / tier down if a device cannot hold the frame rate.
+export const MOBILE_AUTO_TIER = 'high';
+
 export function validTier(tier) {
   return GRAPHICS_TIERS.includes(tier) ? tier : 'medium';
 }
 
-/** Resolve a saved quality setting ('auto' | tier) to a concrete preset. */
-export function qualityProfile(setting, fallbackTier = 'medium') {
+/**
+ * Resolve a saved quality setting ('auto' | tier) to a concrete preset.
+ * Pass `{ mobile: true }` on phones/tablets to get the high-DPI mobile preset table;
+ * omitting the option (desktop) keeps the original presets unchanged.
+ */
+export function qualityProfile(setting, fallbackTier = 'medium', { mobile = false } = {}) {
   const tier = setting === 'auto' ? validTier(fallbackTier) : validTier(setting);
-  return { tier, ...GRAPHICS_PRESETS[tier] };
+  const table = mobile ? MOBILE_GRAPHICS_PRESETS : GRAPHICS_PRESETS;
+  return { tier, ...table[tier] };
 }
 
 /**

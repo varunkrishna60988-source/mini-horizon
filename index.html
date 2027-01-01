@@ -46,10 +46,19 @@
       <div class="mobile-controls" id="mobile-controls" aria-label="Touch driving controls" aria-hidden="true">
         <div class="mctl-group mctl-left">
           <button type="button" class="mbtn mbtn-steer" id="mbtn-left" data-touch="left" aria-label="Steer left">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H5"/><path d="M11 6l-6 6 6 6"/></svg>
           </button>
           <button type="button" class="mbtn mbtn-steer" id="mbtn-right" data-touch="right" aria-label="Steer right">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15"/><path d="M13 6l6 6-6 6"/></svg>
+          </button>
+        </div>
+
+        <div class="mctl-group mctl-right">
+          <button type="button" class="mbtn mbtn-brake" id="mbtn-brake" data-touch="brake" aria-label="Brake and reverse">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M6 13l6 6 6-6"/></svg>
+          </button>
+          <button type="button" class="mbtn mbtn-throttle" id="mbtn-throttle" data-touch="throttle" aria-label="Accelerate">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></svg>
           </button>
         </div>
 
@@ -57,25 +66,19 @@
           <button type="button" class="mutil" data-tap="pause" aria-label="Pause">
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="5.5" width="3.6" height="13" rx="1.2"/><rect x="13.4" y="5.5" width="3.6" height="13" rx="1.2"/></svg>
           </button>
-          <button type="button" class="mutil" data-tap="toggleCamera" aria-label="Switch camera">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.1l1-1.6h6.8l1 1.6h1.1A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.2"/></svg>
-          </button>
-          <button type="button" class="mutil" data-tap="cycleWeather" aria-label="Change weather">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.2 18h9.3a3.4 3.4 0 0 0 .5-6.76 5 5 0 0 0-9.55 1.5A2.7 2.7 0 0 0 7.2 18z"/></svg>
-          </button>
           <button type="button" class="mutil" data-hold="horn" aria-label="Horn">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4h3l4.5 3.5V6.5L7 10H4z M15 9.2a4 4 0 0 1 0 5.6 M17.6 6.8a7.4 7.4 0 0 1 0 10.4"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4h3l4.5 3.5V6.5L7 10H4z M15 9.2a4 4 0 0 1 0 5.6 M17.6 6.8a7.4 7.4 0 0 1 0 10.4"/></svg>
           </button>
           <button type="button" class="mutil mutil-wide hidden" id="mbtn-refuel" data-hold="refuel" aria-label="Hold to refuel">Refuel</button>
           <button type="button" class="mutil mutil-wide hidden" id="mbtn-rescue" data-tap="rescue" aria-label="Call a tow">Tow</button>
         </div>
 
-        <div class="mctl-group mctl-right">
-          <button type="button" class="mbtn mbtn-brake" id="mbtn-brake" data-touch="brake" aria-label="Brake and reverse">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>
+        <div class="mctl-topright" id="mctl-topright" aria-label="Camera and weather">
+          <button type="button" class="mutil mutil-big" data-tap="toggleCamera" aria-label="Switch camera">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.1l1-1.6h6.8l1 1.6h1.1A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.2"/></svg>
           </button>
-          <button type="button" class="mbtn mbtn-throttle" id="mbtn-throttle" data-touch="throttle" aria-label="Accelerate">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg>
+          <button type="button" class="mutil mutil-big" data-tap="cycleWeather" aria-label="Change weather">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.2 18h9.3a3.4 3.4 0 0 0 .5-6.76 5 5 0 0 0-9.55 1.5A2.7 2.7 0 0 0 7.2 18z"/></svg>
           </button>
         </div>
       </div>
@@ -85,23 +88,6 @@
     <div id="loading" class="loading"><div>Mini Horizon<div class="bar"><i></i></div></div></div>
     <div id="menu-layer" class="overlay"></div>
     <div id="fade" class="fade"></div>
-
-    <!-- Portrait gate for phones / tablets (shown by MobileShell only on mobile) -->
-    <div id="rotate-screen" class="rotate-screen" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="rotate-title">
-      <div class="rotate-card">
-        <div class="rotate-visual" aria-hidden="true">
-          <div class="rotate-ring"></div>
-          <div class="rotate-phone"><span class="rotate-phone-screen"></span></div>
-        </div>
-        <h2 class="rotate-title" id="rotate-title">Rotate your phone to play</h2>
-        <p class="rotate-sub">Mini Horizon is built for landscape. Turn your phone sideways and the road is yours.</p>
-        <div class="rotate-actions">
-          <button type="button" class="rotate-btn primary" id="rotate-fullscreen-btn">Enter fullscreen</button>
-          <button type="button" class="rotate-btn ghost" id="rotate-continue-btn">Play in portrait</button>
-        </div>
-        <p class="rotate-hint">Using Instagram or another in-app browser? Turn off rotation lock, or rotate your phone by hand.</p>
-      </div>
-    </div>
 
     <script type="module" src="/src/main.js"></script>
   </body>

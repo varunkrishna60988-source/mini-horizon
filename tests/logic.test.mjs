@@ -485,6 +485,40 @@ test('four graphics presets plus auto exist, with a clear cost ordering', () => 
   assert.equal(GFX.qualityProfile('low', 'high').tier, 'low');
   assert.equal(GFX.validTier('nonsense'), 'medium');
   assert.equal(GFX.validQuality('nonsense'), 'auto');
+  // Desktop presets are untouched by the mobile preset table.
+  for (const tier of GFX.GRAPHICS_TIERS) {
+    const profile = GFX.qualityProfile(tier, 'medium');
+    assert.equal(profile.mobile, undefined, `${tier} desktop profile stays untouched`);
+    assert.equal(profile.pixelRatio, GFX.GRAPHICS_PRESETS[tier].pixelRatio);
+    assert.equal(GFX.qualityProfile(tier, 'medium', { mobile: false }).pixelRatio, profile.pixelRatio);
+  }
+});
+
+test('mobile graphics presets: sharp high-DPI rendering and high detail by default', () => {
+  assert.equal(GFX.MOBILE_AUTO_TIER, 'high');
+  // Mobile auto starts on the sharp high tier (not the old blurry sub-1x medium guess).
+  const auto = GFX.qualityProfile('auto', GFX.MOBILE_AUTO_TIER, { mobile: true });
+  assert.equal(auto.tier, 'high');
+  assert.equal(auto.mobile, true);
+  assert.equal(auto.pixelRatio, 3, 'accepts up to 3x device pixels');
+  assert.ok(auto.maxPixels >= 2500000, 'large pixel budget so DPR 2-3 phones render near native');
+  assert.ok(auto.skyQuality >= GFX.GRAPHICS_PRESETS.high.skyQuality);
+  assert.ok(auto.vegLod0 >= GFX.GRAPHICS_PRESETS.high.vegLod0);
+  assert.ok(auto.rainDensity === 1, 'full rain detail on mobile');
+  for (const tier of GFX.GRAPHICS_TIERS) {
+    const desktop = GFX.qualityProfile(tier, 'medium');
+    const mobile = GFX.qualityProfile(tier, 'medium', { mobile: true });
+    assert.equal(mobile.tier, tier);
+    assert.equal(mobile.mobile, true);
+    assert.ok(mobile.pixelRatio > desktop.pixelRatio, `${tier}: sharper pixel ratio on mobile`);
+    assert.ok(mobile.maxPixels > desktop.maxPixels, `${tier}: larger pixel budget on mobile`);
+    assert.equal(mobile.msaa, 0);
+    assert.equal(mobile.shadows, false);
+    assert.equal(mobile.ao, false);
+    assert.equal(mobile.bloom, false);
+  }
+  // An explicit saved tier still wins on mobile.
+  assert.equal(GFX.qualityProfile('low', 'high', { mobile: true }).tier, 'low');
 });
 
 test('auto mode detects conservative defaults and scales to hold 60 FPS', () => {
@@ -1175,16 +1209,20 @@ test('mobile detection: phones, tablets and in-app browsers get touch controls; 
   }), true);
 });
 
-test('rotate gate: only mobile portrait shows it, landscape / desktop / dismissed do not', () => {
+test('mobile landscape stage: portrait phones rotate the stage sideways with no popup; landscape and desktop stay as-is', () => {
   assert.equal(MOB.isLandscapeViewport(844, 390), true);
   assert.equal(MOB.isLandscapeViewport(390, 844), false);
   assert.equal(MOB.isLandscapeViewport(390, 390), false, 'square is not landscape');
   assert.equal(MOB.isLandscapeViewport(0, 0), false);
-  assert.equal(MOB.shouldShowRotateScreen({ isMobile: true, width: 390, height: 844 }), true, 'mobile portrait blocked');
-  assert.equal(MOB.shouldShowRotateScreen({ isMobile: true, width: 844, height: 390 }), false, 'mobile landscape plays');
-  assert.equal(MOB.shouldShowRotateScreen({ isMobile: false, width: 800, height: 1200 }), false, 'desktop never gated');
-  assert.equal(MOB.shouldShowRotateScreen({ isMobile: true, width: 390, height: 844, dismissed: true }), false, 'Play in portrait fallback');
-  assert.equal(MOB.shouldShowRotateScreen({ isMobile: true, width: 0, height: 0 }), false);
+  // Portrait phone (auto-rotation off / in-app browser): same landscape stage dimensions, rotated.
+  assert.deepEqual(MOB.mobileStage({ isMobile: true, width: 390, height: 844 }), { width: 844, height: 390, rotated: true });
+  assert.deepEqual(MOB.mobileStage({ isMobile: true, width: 768, height: 1024 }), { width: 1024, height: 768, rotated: true });
+  // Real landscape viewport: no CSS rotation, just the viewport.
+  assert.deepEqual(MOB.mobileStage({ isMobile: true, width: 844, height: 390 }), { width: 844, height: 390, rotated: false });
+  // Desktop / laptop: never rotated, even in a tall window.
+  assert.deepEqual(MOB.mobileStage({ isMobile: false, width: 800, height: 1200 }), { width: 800, height: 1200, rotated: false });
+  // Missing dimensions fall back safely.
+  assert.deepEqual(MOB.mobileStage({ isMobile: true, width: 0, height: 0 }), { width: 0, height: 0, rotated: false });
 });
 
 test('touch input: throttle / brake / steering work with multiple fingers and stop immediately on release', () => {

@@ -1,4 +1,4 @@
-// Pure helpers for mobile detection and the portrait "rotate your phone" gate.
+// Pure helpers for mobile detection and the mobile landscape stage.
 // No DOM / browser globals are touched at import time so this module is unit-testable in Node.
 //
 // Detection is deliberately generous toward real phones and tablets (including in-app
@@ -28,7 +28,7 @@ export function detectMobile({
   const legacyPhone = /Windows Phone|IEMobile|Opera Mini|BlackBerry|BB10|webOS/i.test(ua);
   if (iphone || androidPhone || legacyPhone) return true;
 
-  // Tablets are touch-first too and get the same on-screen controls / rotate gate.
+  // Tablets are touch-first too and get the same on-screen controls / landscape stage.
   const ipad = /iPad/i.test(ua) || (/Macintosh/i.test(ua) && touch > 1); // iPadOS 13+ desktop UA
   const androidTablet = /Android/i.test(ua); // Android without "Mobile"
   const otherTablet = /Tablet|PlayBook|Silk/i.test(ua);
@@ -74,14 +74,19 @@ export function isLandscapeViewport(width, height) {
 }
 
 /**
- * Whether the blocking "Rotate your phone to play" screen should be visible.
- * Only mobile devices in a portrait viewport see it, and the user can dismiss it
- * ("Play in portrait") when the browser cannot rotate the app at all.
+ * Logical stage geometry for the game surface.
+ *
+ * Phones/tablets always play in a landscape stage. When the browser will not rotate the
+ * viewport (auto-rotate off, orientation lock blocked by an in-app browser, desktop-sized
+ * portrait tablet...) the stage is laid out sideways by CSS, so the game fills the screen with
+ * a true landscape aspect ratio and no popup or blocker. Rotating the phone physically then
+ * shows the stage upright; once the browser reports a landscape viewport the rotation is
+ * removed automatically. Desktop and already-landscape viewports are returned untouched.
  */
-export function shouldShowRotateScreen({ isMobile = false, width = 0, height = 0, dismissed = false } = {}) {
-  if (!isMobile || dismissed) return false;
+export function mobileStage({ isMobile = false, width = 0, height = 0 } = {}) {
   const w = Number(width) || 0;
   const h = Number(height) || 0;
-  if (!(w > 0) || !(h > 0)) return false;
-  return !isLandscapeViewport(w, h);
+  if (!isMobile || !(w > 0) || !(h > 0)) return { width: w, height: h, rotated: false };
+  if (isLandscapeViewport(w, h)) return { width: w, height: h, rotated: false };
+  return { width: h, height: w, rotated: true };
 }

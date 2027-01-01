@@ -31,7 +31,7 @@ import {
   awardDistanceMilestones,
 } from './gamestate.js';
 import { STATIONS, nearestStation, stationInRange, journeyProgress, roadRespawnPose, WORLD, ROUTE_LENGTH } from './terrain.js';
-import { qualityProfile, detectDefaultTier, AutoQuality, validQuality } from '../core/graphics.js';
+import { qualityProfile, detectDefaultTier, AutoQuality, validQuality, MOBILE_AUTO_TIER } from '../core/graphics.js';
 import { Hud } from '../ui/hud.js';
 import { Minimap } from '../ui/minimap.js';
 import { Menus } from '../ui/menus.js';
@@ -119,6 +119,7 @@ export class Game {
       if (this.mode === 'playing') e.preventDefault();
     }, { passive: false });
     document.addEventListener('gesturestart', (e) => e.preventDefault());
+    document.addEventListener('gesturechange', (e) => e.preventDefault());
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.mode === 'playing') this.pause();
@@ -186,23 +187,43 @@ export class Game {
 
   _initQuality() {
     this._perf = { fps: 0 };
+    this._isMobile = !!(this.mobileShell && this.mobileShell.isMobile);
     this.settings.quality = validQuality(this.settings.quality);
     this._auto = this.settings.quality === 'auto';
-    this.autoTier = this._auto ? this._detectAutoTier() : null;
-    this._governor = this._auto ? new AutoQuality(this.autoTier, { minScale: 0.55 }) : null;
-    this._profile = qualityProfile(this._auto ? 'auto' : this.settings.quality, this.autoTier || 'medium');
+    // Phones/tablets start on the sharp, high-detail mobile preset; desktops keep their
+    // existing conservative auto detection and pixel-ratio caps untouched.
+    this.autoTier = this._auto ? (this._isMobile ? MOBILE_AUTO_TIER : this._detectAutoTier()) : null;
+    // Mobile keeps a higher resolution floor so the auto governor never turns the picture blurry.
+    this._governor = this._auto ? new AutoQuality(this.autoTier, { minScale: this._isMobile ? 0.8 : 0.55 }) : null;
+    this._profile = qualityProfile(
+      this._auto ? 'auto' : this.settings.quality,
+      this.autoTier || (this._isMobile ? MOBILE_AUTO_TIER : 'medium'),
+      { mobile: this._isMobile },
+    );
     this._lastQualitySetting = this.settings.quality;
+  }
+
+  /** Logical game surface size (landscape on phones even when the viewport is portrait). */
+  _stageSize() {
+    const s = this.mobileShell && this.mobileShell.stageSize
+      ? this.mobileShell.stageSize()
+      : { width: window.innerWidth, height: window.innerHeight };
+    return { width: Math.max(1, s.width || 0), height: Math.max(1, s.height || 0) };
   }
 
   _effectivePixelRatio() {
     const p = this._profile;
     const cap = p ? p.pixelRatio : 1;
-    const w = Math.max(1, window.innerWidth);
-    const h = Math.max(1, window.innerHeight);
+    const { width: w, height: h } = this._stageSize();
     const budget = p && p.maxPixels ? Math.sqrt(p.maxPixels / (w * h)) : cap;
     const dpr = Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, cap, budget);
     const scale = this._governor ? this._governor.scale : 1;
-    return Math.max(0.45, Math.min(2, dpr * scale));
+    // Mobile presets may render up to 3x device pixels for a crisp high-DPI picture;
+    // desktop keeps its original 2x ceiling. Mobile also never drops below 1x CSS pixels
+    // (no blurry sub-native rendering); desktop keeps its original 0.45 floor.
+    const maxDpr = this._isMobile ? 3 : 2;
+    const minDpr = this._isMobile ? 1 : 0.45;
+    return Math.max(minDpr, Math.min(maxDpr, dpr * scale));
   }
 
   _setProfile(profile) {
@@ -214,8 +235,7 @@ export class Game {
 
   _resize() {
     if (!this.renderer) return;
-    const w = Math.max(1, window.innerWidth);
-    const h = Math.max(1, window.innerHeight);
+    const { width: w, height: h } = this._stageSize();
     const pr = this._effectivePixelRatio();
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
@@ -251,14 +271,21 @@ export class Game {
     if (this._auto) {
       if (!this._governor) {
         // switching from a manual preset: start the governor from the tier already in use
-        this._governor = new AutoQuality(this._profile ? this._profile.tier : this._detectAutoTier(), { minScale: 0.55 });
+        this._governor = new AutoQuality(
+          this._profile ? this._profile.tier : this._detectAutoTier(),
+          { minScale: this._isMobile ? 0.8 : 0.55 },
+        );
       }
       if (settingChanged) this._governor.resetWindow(0.35);
     } else {
       this._governor = null;
       this.autoTier = null;
     }
-    this._setProfile(qualityProfile(q, this.autoTier || (this._profile ? this._profile.tier : 'medium')));
+    this._setProfile(qualityProfile(
+      q,
+      this.autoTier || (this._profile ? this._profile.tier : 'medium'),
+      { mobile: this._isMobile },
+    ));
     if (persist) saveSettings(this.settings);
   }
 
@@ -266,7 +293,7 @@ export class Game {
   _onAutoChange(change) {
     if (!this._governor) return;
     if (change.tier !== this._profile.tier) {
-      this._setProfile(qualityProfile('auto', change.tier));
+      this._setProfile(qualityProfile('auto', change.tier, { mobile: this._isMobile }));
     } else {
       this._resize();
     }
@@ -293,6 +320,9 @@ export class Game {
   }
 
   startJourney(continueSave) {
+    // Runs inside the Play button click: the one reliable user gesture for browsers that
+    // require a tap before allowing fullscreen / landscape lock.
+    this.mobileShell?.onPlayGesture();
     this.audio.init();
     this.audio.confirm();
     const saved = continueSave ? loadGame() : null;
@@ -349,6 +379,7 @@ export class Game {
 
   resume() {
     if (this.mode !== 'paused') return;
+    this.mobileShell?.onPlayGesture();
     this.menus.hide();
     this.input.reset();
     this.input.enabled = true;

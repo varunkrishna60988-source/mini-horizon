@@ -23,7 +23,7 @@ Production build: `npm run build` (output in `dist/`). Needs Node 18+ and a brow
 Tests (no browser needed):
 
 ```bash
-npm test                          # 60 logic tests + 5 camera tests: route, terrain, physics, economy, distance rewards, saves, signals, day/night cycle, automatic weather, automatic headlights, mobile detection and touch input, graphics presets and auto governor, full-loop autopilot
+npm test                          # 61 logic tests + 5 camera tests: route, terrain, physics, economy, distance rewards, saves, signals, day/night cycle, automatic weather, automatic headlights, mobile detection, sideways landscape stage and touch input, desktop and mobile graphics presets plus auto governor, full-loop autopilot
 node tests/carshape.test.mjs      # car body geometry: closed mesh, symmetric, continuous roof, wheel arches
 node tests/imports.check.mjs      # every import resolves to a real export
 ```
@@ -43,7 +43,7 @@ node tests/imports.check.mjs      # every import resolves to a real export
 | Esc / P | Pause |
 
 On a phone or tablet the keyboard hints are replaced by touch controls (see below). Desktop and
-laptop browsers keep the keyboard controls, with no mobile buttons, rotate screens or forced
+laptop browsers keep the keyboard controls, with no mobile buttons, sideways stage or forced
 fullscreen.
 
 ## Playing on a phone or tablet
@@ -52,31 +52,35 @@ fullscreen.
   Android phones and tablets, iPadOS (including its desktop user agent), and touch-first devices with
   a coarse pointer and no hover. Desktop and mouse/trackpad laptops — including touchscreen laptops —
   never see the mobile UI.
-* **Automatic landscape and fullscreen:** on load and on the first real tap, the game asks for
-  fullscreen and locks the orientation to landscape where the browser supports it (Android Chrome,
-  Edge, Samsung Internet and most in-app browsers). Every unsupported or rejected request fails
-  quietly and is retried on the next tap, so pages loaded inside Instagram Stories, the Instagram
-  bio browser, WhatsApp or Facebook webviews keep working even when those webviews block fullscreen
-  or orientation locking.
-* **Rotate screen:** whenever a mobile device is still in a portrait viewport, a full-screen
-  “Rotate your phone to play” card blocks gameplay and shows an animated rotating phone. It
-  disappears automatically as soon as the viewport becomes landscape, and rotating to portrait
-  mid-drive pauses the car and resumes the drive when the phone turns back. When fullscreen is
-  unavailable (for example iPhone Safari) the fullscreen button is hidden. **Play in portrait**
-  dismisses the gate and lays out the HUD and controls for a tall screen, so the game is playable
-  even with rotation lock on or in a webview that refuses to rotate.
-* **Touch controls:** semi-transparent circular buttons sit in the bottom corners — **← →** on the
-  left for steering and **↑** (accelerate) / **↓** (brake, then reverse) on the right. Small utility
-  buttons along the top centre handle pause, camera, weather and horn; **Refuel** (hold) and **Tow**
-  (tap) appear only when they are relevant. Buttons have a clear pressed state, use safe-area insets
-  and scale with the viewport. The HUD lifts above the pedals so the car, fuel, speed, minimap and
-  wallet stay visible, and the pause / how-to-play screens are compacted for short landscape screens.
+* **Automatic landscape and fullscreen, no popup:** on load and again from the real tap on Play /
+  Resume, the game asks for fullscreen and locks the orientation to landscape where the browser
+  supports it (Android Chrome, Edge, Samsung Internet and most in-app browsers). Every unsupported
+  or rejected request fails quietly, so pages loaded inside Instagram Stories, the Instagram bio
+  browser, WhatsApp or Facebook webviews keep working even when those webviews block fullscreen or
+  orientation locking.
+* **Sideways landscape stage (rotation-lock fallback):** there is no “Rotate your phone” gate and
+  nothing ever pauses or blocks the game. When a phone/tablet viewport is still portrait (auto-rotate
+  off, iPhone Safari without orientation lock, an in-app browser that refuses to rotate), the whole
+  game is laid out as a landscape 844×390-style stage and turned 90° with CSS, filling the screen
+  with no stretching or cropping. Turn the phone sideways by hand and it reads upright immediately;
+  when the browser reports a real landscape viewport the CSS rotation is removed and mid-drive
+  rotation keeps the controls working. Rendering, the HUD and touch hit-testing all use the logical
+  landscape size, and safe-area insets are remapped to the rotated edges.
+* **Touch controls:** large semi-transparent circular buttons (clamp 88–128 px, about 107 px on an
+  844×390 phone — roughly 65% larger than the first mobile release) sit in the bottom corners:
+  **← →** on the bottom-left for steering and **↑** (accelerate) / **↓** (brake, then reverse) on the
+  bottom-right, with big bold arrows, generous spacing between the pairs, a clear pressed state and
+  safe-area edges. Pause and horn stay compact at the top centre; **camera** and **weather** are
+  larger buttons in the top-right corner just below the wallet. **Refuel** (hold) and **Tow** (tap)
+  appear only when they are relevant. The speed, fuel, gear, minimap, wallet and prompt lift or
+  shrink around the buttons so nothing important is covered, and the pause / how-to-play / settings
+  panels are compacted for short landscape screens.
 * **Input correctness:** buttons use Pointer Events with per-pointer tracking, so several thumbs can
   hold different buttons at once (for example steering left while accelerating). Releasing a button
   — including pointer cancel, lost capture, window blur, pausing or rotating the phone — stops that
   input at once, and throttle / brake drop to zero immediately. Menu panes remain scrollable; while
   driving, page scroll, pull-to-refresh, pinch zoom, long-press menus and text selection are
-  suppressed.
+  suppressed, and the canvas fills the viewport without stretching the picture.
 
 ## The game
 
@@ -161,6 +165,17 @@ it first lowers the render resolution 10% at a time down to a 0.60× scale, then
 above 57.5 FPS it restores resolution before climbing a tier again. A tier that had to be abandoned for
 low FPS is remembered and not re-entered automatically, so quality cannot oscillate; choosing a preset by
 hand resets that memory. Paused frames, hidden tabs and long stalls are ignored.
+
+**Phones and tablets** use their own preset table (`MOBILE_GRAPHICS_PRESETS`), applied automatically in
+every mobile browser including Instagram and WhatsApp in-app browsers. Auto on mobile starts on **High**
+instead of guessing a blurry hardware tier, and the pixel-ratio cap is **3×** with a 2.6 M-pixel budget so
+DPR 2–3 phones render close to their native panel resolution. Rendering stays cheap (no MSAA, shadows,
+ambient occlusion or bloom passes) while detail stays high: 3-octave sky clouds, foliage LOD 80 / 190 /
+580 / 800 m, traffic to 260 m, streetlights to 270 m and full rain. The other mobile tiers are sharpened
+too (Low: 1.5× / 0.9 M px, Medium: 2× / 1.6 M px / 3 clouds, Ultra: 3× / 3.8 M px / 4 clouds). Mobile
+Auto keeps the same FPS governor but with a 0.80× minimum resolution scale and a floor of 1× CSS pixels,
+so a slow frame rate lowers detail without ever turning the picture blurry. Desktop keeps its original
+presets, pixel-ratio caps, 2× ceiling, 0.45 floor and 0.55 shelf untouched.
 
 ## What is in the world
 
@@ -257,11 +272,13 @@ hand resets that memory. Paused frames, hidden tabs and long stalls are ignored.
   about 57 ms with ~1,785 draw calls and the 62 streetlights added roughly 83 k triangles and 6 draw
   calls when all were drawn.
 * **Mobile testing limits:** the mobile layer was checked in Chromium with mobile device emulation
-  (Android and iPhone user agents, portrait and landscape viewports, multi-touch at 844×390 and
-  390×844) and with unit tests for device detection and touch input. Real-device behaviour still
-  depends on the browser: iOS Safari has no fullscreen or orientation-lock API, so it relies on the
-  rotate screen and **Play in portrait**; some in-app webviews reject fullscreen or orientation lock
-  even after a tap, in which case the same fallbacks take over.
+  (Android, iPhone, Instagram and WhatsApp user agents; 844×390 DPR 3 landscape, 568×320 small phone,
+  390×844 portrait with auto-rotation off, multi-touch driving, reverse, pause/resume, camera and weather
+  buttons, and a 1280×800 desktop regression run) and with unit tests for device detection, the sideways
+  stage, touch input and desktop/mobile presets. Real-device behaviour still depends on the browser:
+  iOS Safari has no fullscreen or orientation-lock API, so iOS relies on the sideways landscape stage;
+  some in-app webviews reject fullscreen or orientation lock even after a tap, in which case the same
+  sideways stage takes over with no popup and the game keeps playing.
 * Starting takes a few seconds while terrain, city and textures are generated.
 
 ## Project layout
@@ -273,6 +290,6 @@ src/core/               constants, keyboard/touch input, mobile detection helper
 src/game/               route, layout, terrain, physics, colliders, signal timing, economy, car shape/model, headlights, cameras, weather cycle, game loop
 src/world/              terrain, roads, bridge, city buildings & landmarks, living traffic/signals/pedestrians,
                         stations, vegetation, sky, HDR environment, post-processing
-src/ui/                 menus, HUD, minimap, mobile shell (fullscreen / rotate gate / touch controls)
+src/ui/                 menus, HUD, minimap, mobile shell (fullscreen / sideways landscape stage / touch controls)
 tests/                  logic, car-shape and import tests
 ```
