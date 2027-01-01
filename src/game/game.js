@@ -31,11 +31,10 @@ import {
   awardDistanceMilestones,
 } from './gamestate.js';
 import { STATIONS, nearestStation, stationInRange, journeyProgress, roadRespawnPose, WORLD, ROUTE_LENGTH } from './terrain.js';
-import { qualityProfile, detectDefaultTier, AutoQuality, validQuality, MOBILE_AUTO_TIER, MOBILE_GOVERNOR_OPTS } from '../core/graphics.js';
+import { qualityProfile, detectDefaultTier, AutoQuality, validQuality } from '../core/graphics.js';
 import { Hud } from '../ui/hud.js';
 import { Minimap } from '../ui/minimap.js';
 import { Menus } from '../ui/menus.js';
-import { MobileShell, TouchControls } from '../ui/mobile.js';
 
 export class Game {
   constructor() {
@@ -47,17 +46,12 @@ export class Game {
     this.audio = new GameAudio();
     this.hud = new Hud();
     this.fade = document.getElementById('fade');
-    // Mobile phones/tablets: automatic landscape gate (created before the slow world build so
-    // the rotate prompt can appear immediately) and the on-screen touch controls (inert on desktop).
-    this.mobileShell = new MobileShell(this);
-    this.touchControls = new TouchControls(this);
 
     this._initRenderer();
     this._initQuality();
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, 10000);
-    // Mobile builds lighter procedural textures and a smaller city sign atlas; desktop is unchanged.
-    this.world = buildWorld(this.scene, this.renderer, { mobile: this._isMobile });
+    this.world = buildWorld(this.scene, this.renderer);
     this.minimap = new Minimap(document.getElementById('hud-minimap'));
     this.minimap.prebuild();
     this.carModel = createCarModel();
@@ -69,7 +63,7 @@ export class Game {
     // the windscreen overlay is a child of the camera, so the camera must live
     // in the scene graph for it to be rendered
     this.scene.add(this.camera);
-    this.weatherFx = createWeatherFx(this.camera, { mobile: this._isMobile });
+    this.weatherFx = createWeatherFx(this.camera);
     this.view = { ...this.car }; // render-time copy of the car, interpolated between physics steps
     this.prev = { x: this.car.x, y: this.car.y, z: this.car.z, heading: this.car.heading };
     this.world.prime(this.car.x, this.car.z, 96);
@@ -109,23 +103,6 @@ export class Game {
     this._lastW = 0; this._lastH = 0; this._lastPR = 0;
 
     window.addEventListener('resize', () => this._resize());
-    window.addEventListener('orientationchange', () => {
-      // Some mobile browsers report the old viewport size during the event: re-measure now
-      // and once more after the rotation animation settles.
-      this._resize();
-      setTimeout(() => this._resize(), 150);
-    });
-    if (window.visualViewport) window.visualViewport.addEventListener('resize', () => this._resize());
-    if (window.screen && window.screen.orientation && window.screen.orientation.addEventListener) {
-      window.screen.orientation.addEventListener('change', () => this._resize());
-    }
-    // Touch hygiene during gameplay: no page scrolling / pull-to-refresh / pinch-zoom / long-press
-    // menus. Menu panels stay scrollable because this only blocks while actually driving.
-    document.addEventListener('touchmove', (e) => {
-      if (this.mode === 'playing') e.preventDefault();
-    }, { passive: false });
-    document.addEventListener('gesturestart', (e) => e.preventDefault());
-    document.addEventListener('gesturechange', (e) => e.preventDefault());
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.mode === 'playing') this.pause();
@@ -193,44 +170,26 @@ export class Game {
 
   _initQuality() {
     this._perf = { fps: 0 };
-    this._isMobile = !!(this.mobileShell && this.mobileShell.isMobile);
     this.settings.quality = validQuality(this.settings.quality);
     this._auto = this.settings.quality === 'auto';
-    // Phones/tablets start on the clear, 60 FPS-focused mobile Medium preset; desktops keep
-    // their existing conservative auto detection and pixel-ratio caps untouched.
-    this.autoTier = this._auto ? (this._isMobile ? MOBILE_AUTO_TIER : this._detectAutoTier()) : null;
-    // Mobile keeps a higher resolution floor (0.75x of the ~2x preset still renders above
-    // 1x CSS pixels) and reacts faster; desktop keeps its original governor settings.
-    this._governor = this._auto ? new AutoQuality(this.autoTier, this._isMobile ? MOBILE_GOVERNOR_OPTS : { minScale: 0.55 }) : null;
+    this.autoTier = this._auto ? this._detectAutoTier() : null;
+    this._governor = this._auto ? new AutoQuality(this.autoTier, { minScale: 0.55 }) : null;
     this._profile = qualityProfile(
       this._auto ? 'auto' : this.settings.quality,
-      this.autoTier || (this._isMobile ? MOBILE_AUTO_TIER : 'medium'),
-      { mobile: this._isMobile },
+      this.autoTier || 'medium',
     );
     this._lastQualitySetting = this.settings.quality;
-  }
-
-  /** Logical game surface size (landscape on phones even when the viewport is portrait). */
-  _stageSize() {
-    const s = this.mobileShell && this.mobileShell.stageSize
-      ? this.mobileShell.stageSize()
-      : { width: window.innerWidth, height: window.innerHeight };
-    return { width: Math.max(1, s.width || 0), height: Math.max(1, s.height || 0) };
   }
 
   _effectivePixelRatio() {
     const p = this._profile;
     const cap = p ? p.pixelRatio : 1;
-    const { width: w, height: h } = this._stageSize();
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
     const budget = p && p.maxPixels ? Math.sqrt(p.maxPixels / (w * h)) : cap;
     const dpr = Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, cap, budget);
     const scale = this._governor ? this._governor.scale : 1;
-    // Mobile presets may render up to 3x device pixels for a crisp high-DPI picture;
-    // desktop keeps its original 2x ceiling. Mobile also never drops below 1x CSS pixels
-    // (no blurry sub-native rendering); desktop keeps its original 0.45 floor.
-    const maxDpr = this._isMobile ? 3 : 2;
-    const minDpr = this._isMobile ? 1 : 0.45;
-    return Math.max(minDpr, Math.min(maxDpr, dpr * scale));
+    return Math.max(0.45, Math.min(2, dpr * scale));
   }
 
   _setProfile(profile) {
@@ -242,11 +201,12 @@ export class Game {
 
   _resize() {
     if (!this.renderer) return;
-    const { width: w, height: h } = this._stageSize();
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
     const pr = this._effectivePixelRatio();
-    // Several browser events can fire for one rotation/resize (window, visualViewport,
-    // orientation, fullscreen): only touch the renderer when the target surface really changed,
-    // otherwise each call reallocates the WebGL drawing buffer and stalls a frame.
+    // Several browser events can fire for one resize: only touch the renderer when the target
+    // surface really changed, otherwise each call reallocates the WebGL drawing buffer and
+    // stalls a frame.
     if (w === this._lastW && h === this._lastH && Math.abs(pr - this._lastPR) < 1e-6) return;
     this._lastW = w; this._lastH = h; this._lastPR = pr;
     this.renderer.setPixelRatio(pr);
@@ -282,15 +242,9 @@ export class Game {
     this._auto = q === 'auto';
     if (this._auto) {
       if (!this._governor) {
-        // Switching from a manual preset: phones return to their Medium default, desktop keeps
-        // starting the governor from the tier that was already in use.
-        const startTier = this._isMobile
-          ? MOBILE_AUTO_TIER
-          : (this._profile ? this._profile.tier : this._detectAutoTier());
-        this._governor = new AutoQuality(
-          startTier,
-          this._isMobile ? MOBILE_GOVERNOR_OPTS : { minScale: 0.55 },
-        );
+        // switching from a manual preset: start the governor from the tier already in use
+        const startTier = this._profile ? this._profile.tier : this._detectAutoTier();
+        this._governor = new AutoQuality(startTier, { minScale: 0.55 });
         this.autoTier = startTier;
       }
       if (settingChanged) this._governor.resetWindow(0.35);
@@ -298,11 +252,7 @@ export class Game {
       this._governor = null;
       this.autoTier = null;
     }
-    this._setProfile(qualityProfile(
-      q,
-      this.autoTier || (this._isMobile ? MOBILE_AUTO_TIER : (this._profile ? this._profile.tier : 'medium')),
-      { mobile: this._isMobile },
-    ));
+    this._setProfile(qualityProfile(q, this.autoTier || (this._profile ? this._profile.tier : 'medium')));
     if (persist) saveSettings(this.settings);
   }
 
@@ -310,7 +260,7 @@ export class Game {
   _onAutoChange(change) {
     if (!this._governor) return;
     if (change.tier !== this._profile.tier) {
-      this._setProfile(qualityProfile('auto', change.tier, { mobile: this._isMobile }));
+      this._setProfile(qualityProfile('auto', change.tier));
     } else {
       this._resize();
     }
@@ -337,9 +287,6 @@ export class Game {
   }
 
   startJourney(continueSave) {
-    // Runs inside the Play button click: the one reliable user gesture for browsers that
-    // require a tap before allowing fullscreen / landscape lock.
-    this.mobileShell?.onPlayGesture();
     this.audio.init();
     this.audio.confirm();
     const saved = continueSave ? loadGame() : null;
@@ -376,7 +323,6 @@ export class Game {
       this.world.weather.resetAuto(true);
       this.mode = 'playing';
       this.hud.show();
-      this.touchControls?.setDriving(true);
       this.audio.startEngine();
       this.hud.toast(saved ? 'Welcome back. Drive safe.' : 'Your journey begins. Enjoy the road.', 3800);
       if (!saved) this.save(false); // create the first save so Continue is available
@@ -386,7 +332,6 @@ export class Game {
   pause() {
     if (this.mode !== 'playing') return;
     this.mode = 'paused';
-    this.touchControls?.setDriving(false);
     this.input.enabled = false;
     this.input.reset();
     this.audio.silenceAll();
@@ -396,19 +341,16 @@ export class Game {
 
   resume() {
     if (this.mode !== 'paused') return;
-    this.mobileShell?.onPlayGesture();
     this.menus.hide();
     this.input.reset();
     this.input.enabled = true;
     this.mode = 'playing';
-    this.touchControls?.setDriving(true);
     this.last = performance.now();
   }
 
   quitToMenu() {
     this.save(false);
     this._fadeThen(() => {
-      this.touchControls?.setDriving(false);
       this.hud.hide();
       this.input.enabled = false;
       this.mode = 'menu';
@@ -593,7 +535,6 @@ export class Game {
     const s = this.state;
     const car = this.car;
     const inp = this.input;
-    const mobile = !!(this.mobileShell && this.mobileShell.isMobile);
 
     // ---- one-key actions ----
     if (inp.wasPressed('pause')) {
@@ -676,23 +617,15 @@ export class Game {
         else if (r.reason === 'broke') this._finishPump('Out of money');
       } else {
         if (this.pumping) this._finishPump(null);
-        prompt = mobile
-          ? `Hold <b>REFUEL</b> to refuel · ₹${FUEL_PRICE} per litre`
-          : `Hold <b>E</b> to refuel · ₹${FUEL_PRICE} per litre`;
+        prompt = `Hold <b>E</b> to refuel · ₹${FUEL_PRICE} per litre`;
       }
     }
     if (this.pumping && (!station || !inp.refuel)) this._finishPump(null);
 
     if (!engineHasFuel(s) && !this.pumping) {
-      if (station && s.wallet >= 0.5) prompt = mobile ? 'Out of fuel · hold <b>REFUEL</b> to refuel' : 'Out of fuel · hold <b>E</b> to refuel';
-      else prompt = mobile ? 'Out of fuel · tap <b>TOW</b> for a roadside tow' : 'Out of fuel · press <b>R</b> for a roadside tow';
+      if (station && s.wallet >= 0.5) prompt = 'Out of fuel · hold <b>E</b> to refuel';
+      else prompt = 'Out of fuel · press <b>R</b> for a roadside tow';
     }
-
-    // Mobile-only contextual buttons: REFUEL (hold) at a pump, TOW (tap) when empty.
-    this.touchControls?.updateContext({
-      refuel: !!(station && stopped && s.fuel < TANK_CAPACITY - 0.0001 && s.wallet >= 0.5),
-      rescue: !engineHasFuel(s),
-    });
 
     // ---- fuel warnings ----
     if (s.fuel <= LOW_FUEL_WARNING && s.fuel > 0.0001 && !this.lowFuelAnnounced) {
@@ -704,9 +637,7 @@ export class Game {
     }
     if (!engineHasFuel(s) && !this.emptyAnnounced) {
       this.emptyAnnounced = true;
-      this.hud.toast(mobile
-        ? 'Out of fuel! Coast to a station, or tap TOW for a tow.'
-        : 'Out of fuel! Coast to a station, or press R for a tow.', 5000);
+      this.hud.toast('Out of fuel! Coast to a station, or press R for a tow.', 5000);
       this.audio.warning();
     } else if (engineHasFuel(s)) {
       this.emptyAnnounced = false;
@@ -732,10 +663,10 @@ export class Game {
       this.hud.toast(`Weather: ${weatherLabel(this.world.weather.targetState)}`, 2600);
     }
     this.world.update(this.camera, this._profile.vegBuildMs, dt, v);
-    // The circular minimap is a 2D canvas layer: 20 Hz is plenty smooth on desktop (15 Hz on
-    // phones) and leaves the browser compositor free while recording.
+    // The circular minimap is a 2D canvas layer: 20 Hz is plenty smooth on desktop and
+    // leaves the browser compositor free while recording.
     this._mapAccum = (this._mapAccum || 0) + dt;
-    if (this._mapAccum >= (mobile ? 0.066 : 0.05)) {
+    if (this._mapAccum >= 0.05) {
       this._mapAccum = 0;
       this.minimap.update(v);
     }

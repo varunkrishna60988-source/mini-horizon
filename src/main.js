@@ -1,5 +1,18 @@
 import './styles.css';
-import { Game } from './game/game.js';
+import { detectMobile, readMobileEnv } from './core/mobile.js';
+
+// The game is PC-only. Phones/tablets (including Instagram / WhatsApp in-app browsers) see a
+// full-screen message straight away; the 3D game module is loaded dynamically below so none
+// of its code or Three.js is fetched or executed on those devices.
+const pcOnly = typeof window !== 'undefined'
+  && (window.__miniHorizonPcOnly === true || detectMobile(readMobileEnv()));
+
+function showPcOnly() {
+  document.documentElement.classList.add('pc-only-device');
+  document.getElementById('loading')?.remove();
+  const gate = document.getElementById('pc-only');
+  if (gate) gate.removeAttribute('hidden');
+}
 
 function showFatal(message) {
   const loading = document.getElementById('loading');
@@ -21,13 +34,24 @@ function webglAvailable() {
   }
 }
 
-if (!webglAvailable()) {
-  showFatal('This game needs WebGL, which your browser or device has disabled. Please try a recent desktop version of Chrome, Edge, Firefox or Safari.');
-} else {
+async function boot() {
+  if (pcOnly) {
+    showPcOnly();
+    return;
+  }
+  if (!webglAvailable()) {
+    showFatal('This game needs WebGL, which your browser or device has disabled. Please try a recent desktop version of Chrome, Edge, Firefox or Safari.');
+    return;
+  }
   try {
+    // Kept as a dynamic import: Vite emits the game + Three.js as a separate chunk that is only
+    // requested on desktop/laptop, keeping mobile page loads tiny.
+    const { Game } = await import('./game/game.js');
     window.__miniHorizon = new Game();
   } catch (err) {
     console.error(err);
     showFatal('Something went wrong while starting the game. Please reload the page.<br><small>' + String(err.message || err) + '</small>');
   }
 }
+
+boot();

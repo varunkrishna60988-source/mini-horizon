@@ -1,6 +1,6 @@
 # MINI HORIZON
 
-A realistic-style 3D open-world driving simulator for desktop and mobile browsers, built with
+A realistic-style 3D open-world driving simulator for PC (desktop and laptop) browsers, built with
 **Three.js**, **JavaScript**, **HTML/CSS** and **Vite**. No game engine.
 
 One continuous drive of about 11.5 km that loops back to the start, so the road never ends: a city
@@ -23,7 +23,7 @@ Production build: `npm run build` (output in `dist/`). Needs Node 18+ and a brow
 Tests (no browser needed):
 
 ```bash
-npm test                          # 61 logic tests + 5 camera tests: route, terrain, physics, economy, distance rewards, saves, signals, day/night cycle, automatic weather, automatic headlights, mobile detection, sideways landscape stage and touch input, desktop and mobile graphics presets plus auto governor, full-loop autopilot
+npm test                          # 61 logic tests + 5 camera tests: route, terrain, physics, economy, distance rewards, saves, signals, day/night cycle, automatic weather, automatic headlights, PC-only mobile detection/gate and touch input, desktop and mobile graphics presets plus auto governor, full-loop autopilot
 node tests/carshape.test.mjs      # car body geometry: closed mesh, symmetric, continuous roof, wheel arches
 node tests/imports.check.mjs      # every import resolves to a real export
 ```
@@ -42,46 +42,28 @@ node tests/imports.check.mjs      # every import resolves to a real export
 | R | Roadside tow (5 L) when the tank is empty |
 | Esc / P | Pause |
 
-On a phone or tablet the keyboard hints are replaced by touch controls (see below). Desktop and
-laptop browsers keep the keyboard controls, with no mobile buttons, sideways stage or forced
-fullscreen.
+Desktop and laptop browsers use the keyboard controls above; there are no on-screen touch
+buttons, fullscreen prompts or automatic landscape rotation.
 
 ## Playing on a phone or tablet
 
-* **Detection:** only phones and tablets get the mobile layer (`src/core/mobile.js`): iPhone / iPod,
-  Android phones and tablets, iPadOS (including its desktop user agent), and touch-first devices with
-  a coarse pointer and no hover. Desktop and mouse/trackpad laptops — including touchscreen laptops —
-  never see the mobile UI.
-* **Automatic landscape and fullscreen, no popup:** on load and again from the real tap on Play /
-  Resume, the game asks for fullscreen and locks the orientation to landscape where the browser
-  supports it (Android Chrome, Edge, Samsung Internet and most in-app browsers). Every unsupported
-  or rejected request fails quietly, so pages loaded inside Instagram Stories, the Instagram bio
-  browser, WhatsApp or Facebook webviews keep working even when those webviews block fullscreen or
-  orientation locking.
-* **Sideways landscape stage (rotation-lock fallback):** there is no “Rotate your phone” gate and
-  nothing ever pauses or blocks the game. When a phone/tablet viewport is still portrait (auto-rotate
-  off, iPhone Safari without orientation lock, an in-app browser that refuses to rotate), the whole
-  game is laid out as a landscape 844×390-style stage and turned 90° with CSS, filling the screen
-  with no stretching or cropping. Turn the phone sideways by hand and it reads upright immediately;
-  when the browser reports a real landscape viewport the CSS rotation is removed and mid-drive
-  rotation keeps the controls working. Rendering, the HUD and touch hit-testing all use the logical
-  landscape size, and safe-area insets are remapped to the rotated edges.
-* **Touch controls:** large semi-transparent circular buttons (clamp 88–128 px, about 107 px on an
-  844×390 phone — roughly 65% larger than the first mobile release) sit in the bottom corners:
-  **← →** on the bottom-left for steering and **↑** (accelerate) / **↓** (brake, then reverse) on the
-  bottom-right, with big bold arrows, generous spacing between the pairs, a clear pressed state and
-  safe-area edges. Pause stays compact at the top centre; **camera**, **weather** and **horn** are
-  larger buttons in the top-right corner just below the wallet — camera and weather side by side,
-  with the horn directly below the camera. **Refuel** (hold) and **Tow** (tap)
-  appear only when they are relevant. The speed, fuel, gear, minimap, wallet and prompt lift or
-  shrink around the buttons so nothing important is covered, and the pause / how-to-play / settings
-  panels are compacted for short landscape screens.
-* **Input correctness:** buttons use Pointer Events with per-pointer tracking, so several thumbs can
-  hold different buttons at once (for example steering left while accelerating). Releasing a button
-  — including pointer cancel, lost capture, window blur, pausing or rotating the phone — stops that
-  input at once, and throttle / brake drop to zero immediately. Menu panes remain scrollable; while
-  driving, page scroll, pull-to-refresh, pinch zoom, long-press menus and text selection are
-  suppressed, and the canvas fills the viewport without stretching the picture.
+Mini Horizon is a **PC game**. Phones and tablets do not load the game at all; they show a
+full-screen message instead:
+
+> **Mini Horizon is a PC game**
+> Please open this link on a desktop or laptop to play.
+
+* **Early detection:** an inline check in `index.html` detects phones and tablets (iPhone / iPod,
+  Android phones and tablets, iPadOS including its desktop user agent, and touch-first devices with
+  a coarse pointer and no hover) before the page paints, including inside Instagram and WhatsApp
+  in-app browsers. The message markup and gate styles are inline so it appears immediately.
+* **No 3D loading on mobile:** `src/main.js` exits after showing the message, and the game/Three.js
+  module is loaded with a dynamic `import()` only on desktop or laptop. Mobile devices only fetch
+  the small entry chunk and stylesheet — never the 3D game bundle.
+* **No mobile game UI:** the touch driving controls, mobile fullscreen/orientation prompts,
+  sideways landscape stage and mobile HUD/menu overrides have been removed. Desktop and mouse /
+  trackpad laptops (including touchscreen laptops) keep the existing PC graphics, keyboard
+  controls, camera views, weather, maps and gameplay.
 
 ## The game
 
@@ -167,23 +149,11 @@ above 57.5 FPS it restores resolution before climbing a tier again. A tier that 
 low FPS is remembered and not re-entered automatically, so quality cannot oscillate; choosing a preset by
 hand resets that memory. Paused frames, hidden tabs and long stalls are ignored.
 
-**Phones and tablets** use their own preset table (`MOBILE_GRAPHICS_PRESETS`), applied automatically in
-every mobile browser including Instagram and WhatsApp in-app browsers. Auto on mobile starts on
-**Medium**, tuned for a clear picture at a steady 60 FPS: a **2×** pixel-ratio cap with a 1.4 M-pixel
-budget (a 844×390 phone still renders around 2× CSS pixels, so nothing looks blurry), 2-octave sky
-clouds, lighter foliage streaming (LOD 44 / 140 / 420 / 580 m, 1.0 ms build budget), traffic to 180 m,
-streetlights to 200 m and 65% rain density. Rendering stays cheap (no MSAA, shadows, ambient occlusion
-or bloom passes). The other mobile tiers remain selectable: Low (1.5× / 0.75 M px), and High / Ultra
-(3× / 2.4 M px / 3 clouds and 3× / 3.6 M px / 4 clouds) for powerful phones that want more detail.
-Mobile-only savings also include half-resolution procedural detail textures (asphalt, bark, rock,
-ground and foliage cards), a 2× anisotropy cap on road / material / city textures, a smaller city
-sign atlas, a 256 px windscreen droplet map, 30 Hz CPU rain-streak and pedestrian updates (still drawn
-every frame), a 15 Hz minimap blit and snappier touch steering / pedal easing. Mobile Auto keeps the
-same FPS governor but reacts in 0.4 s windows with a 0.75× minimum resolution scale and a floor of
-1× CSS pixels, so a slow frame rate lowers detail without ever turning the picture blurry. It never
-climbs above the Medium default from headroom alone, and returning to Auto from High resets to it.
-Desktop keeps its original presets, pixel-ratio caps, auto-detection, 2× ceiling, 0.45 floor and 0.55
-governor minimum untouched.
+The game is PC-only: phones and tablets stop at the full-screen PC-only message and never reach the
+preset selection or renderer. Desktop/laptop browsers keep the original presets, pixel-ratio caps,
+auto-detection, 2× ceiling, 0.45 floor and 0.55 governor minimum untouched. (The old mobile preset
+table and governor options remain exported from `src/core/graphics.js` for the unit tests, but the
+game never selects them.)
 
 ## What is in the world
 
@@ -279,14 +249,12 @@ governor minimum untouched.
   described above. For reference, in the earlier state of the project a composer frame at night took
   about 57 ms with ~1,785 draw calls and the 62 streetlights added roughly 83 k triangles and 6 draw
   calls when all were drawn.
-* **Mobile testing limits:** the mobile layer was checked in Chromium with mobile device emulation
-  (Android, iPhone, Instagram and WhatsApp user agents; 844×390 DPR 3 landscape, 568×320 small phone,
-  390×844 portrait with auto-rotation off, multi-touch driving, reverse, pause/resume, camera and weather
-  buttons, and a 1280×800 desktop regression run) and with unit tests for device detection, the sideways
-  stage, touch input and desktop/mobile presets. Real-device behaviour still depends on the browser:
-  iOS Safari has no fullscreen or orientation-lock API, so iOS relies on the sideways landscape stage;
-  some in-app webviews reject fullscreen or orientation lock even after a tap, in which case the same
-  sideways stage takes over with no popup and the game keeps playing.
+* **PC-only mobile gate testing:** checked in Chromium with phone/tablet device emulation (Android,
+  iPhone, iPad, Android tablet, Instagram and WhatsApp user agents in portrait and landscape) and
+  desktop regression runs. Mobile devices show the full-screen message immediately, make no
+  fullscreen/orientation-lock calls, and never request the 3D game chunk; desktop browsers load and
+  play normally. In-app browsers on phones/tablets are covered by their platform tokens in the user
+  agent (and coarse-pointer/no-hover detection for stripped user agents).
 * Starting takes a few seconds while terrain, city and textures are generated.
 
 ## Project layout
@@ -294,10 +262,10 @@ governor minimum untouched.
 ```
 index.html              HUD markup and canvas
 src/main.js             entry point
-src/core/               constants, keyboard/touch input, mobile detection helpers, audio, LocalStorage save, graphics presets and auto governor
+src/core/               constants, keyboard input, phone/tablet detection helpers, audio, LocalStorage save, graphics presets and auto governor
 src/game/               route, layout, terrain, physics, colliders, signal timing, economy, car shape/model, headlights, cameras, weather cycle, game loop
 src/world/              terrain, roads, bridge, city buildings & landmarks, living traffic/signals/pedestrians,
                         stations, vegetation, sky, HDR environment, post-processing
-src/ui/                 menus, HUD, minimap, mobile shell (fullscreen / sideways landscape stage / touch controls)
+src/ui/                 menus, HUD, minimap
 tests/                  logic, car-shape and import tests
 ```

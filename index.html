@@ -2,14 +2,111 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#F4F1EA" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>MINI HORIZON</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23F4F1EA'/%3E%3Ccircle cx='16' cy='20' r='7' fill='%23E8A45B'/%3E%3Cpath d='M2 22h28' stroke='%2355585C' stroke-width='3'/%3E%3C/svg%3E" />
+    <style>
+      /* PC-only gate: shown instantly on phones/tablets before any game code or 3D engine loads. */
+      #pc-only { display: none; }
+      html.pc-only-device,
+      html.pc-only-device body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #f4f1ea;
+      }
+      html.pc-only-device body > :not(#pc-only) { display: none !important; }
+      html.pc-only-device #pc-only {
+        display: flex;
+        position: fixed;
+        inset: 0;
+        z-index: 10000;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: calc(28px + env(safe-area-inset-top, 0px)) calc(24px + env(safe-area-inset-right, 0px)) calc(28px + env(safe-area-inset-bottom, 0px)) calc(24px + env(safe-area-inset-left, 0px));
+        background: radial-gradient(circle at 50% 34%, #fbf9f4 0%, #f4f1ea 60%, #ebe6da 100%);
+        color: #292d32;
+        font-family: 'Helvetica Neue', 'Segoe UI', Helvetica, Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      html.pc-only-device #pc-only .pc-only-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+        max-width: 560px;
+      }
+      html.pc-only-device #pc-only .pc-only-sun {
+        width: clamp(48px, 14vw, 64px);
+        height: clamp(48px, 14vw, 64px);
+        border-radius: 50%;
+        background: #e8a45b;
+        box-shadow: 0 0 0 12px rgba(232, 164, 91, 0.2);
+        margin-bottom: 8px;
+        flex: 0 0 auto;
+      }
+      html.pc-only-device #pc-only h1 {
+        margin: 0;
+        font-size: clamp(25px, 7vw, 40px);
+        line-height: 1.18;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      html.pc-only-device #pc-only p {
+        margin: 0;
+        font-size: clamp(15px, 4.2vw, 19px);
+        line-height: 1.55;
+        opacity: 0.72;
+      }
+    </style>
+    <script>
+      // Detect phones/tablets (including Instagram / WhatsApp in-app browsers and iPadOS desktop UA)
+      // before the page paints, so the PC-only message appears without any 3D game loading.
+      (function () {
+        try {
+          var nav = navigator || {};
+          var ua = nav.userAgent || '';
+          var touch = Number(nav.maxTouchPoints) || 0;
+          var mq = function (q) {
+            try { return !!(window.matchMedia && window.matchMedia(q).matches); } catch (e) { return false; }
+          };
+          var mobile = /iPhone|iPod/i.test(ua)
+            || /Android/i.test(ua)
+            || /Windows Phone|IEMobile|Opera Mini|BlackBerry|BB10|webOS/i.test(ua)
+            || /iPad/i.test(ua)
+            || (/Macintosh/i.test(ua) && touch > 1)
+            || /Tablet|PlayBook|Silk/i.test(ua);
+          if (!mobile) {
+            var coarse = mq('(pointer: coarse)');
+            var fine = mq('(pointer: fine)');
+            var noHover = mq('(hover: none)');
+            var sw = (window.screen && window.screen.width) || 0;
+            var sh = (window.screen && window.screen.height) || 0;
+            var vw = window.innerWidth || 0;
+            var vh = window.innerHeight || 0;
+            var shortSide = Math.min(sw || Infinity, sh || Infinity, vw || Infinity, vh || Infinity);
+            if (coarse && noHover && !fine && touch > 0 && shortSide <= 1366) mobile = true;
+          }
+          if (mobile) {
+            window.__miniHorizonPcOnly = true;
+            document.documentElement.classList.add('pc-only-device');
+          }
+        } catch (e) { /* detection failure: fall through to normal desktop startup */ }
+      })();
+    </script>
   </head>
   <body>
+    <!-- PC-only message for phones and tablets -->
+    <div id="pc-only" role="alert" aria-live="assertive">
+      <div class="pc-only-card">
+        <div class="pc-only-sun" aria-hidden="true"></div>
+        <h1>Mini Horizon is a PC game</h1>
+        <p>Please open this link on a desktop or laptop to play.</p>
+      </div>
+    </div>
+
     <canvas id="game-canvas"></canvas>
 
     <!-- In-game HUD -->
@@ -41,47 +138,6 @@
       <div class="hud-prompt hidden" id="hud-prompt"></div>
       <div class="hud-toast hidden" id="hud-toast"></div>
       <div class="hud-keys">C camera · H horn · Space handbrake · Esc pause</div>
-
-      <!-- Mobile-only touch controls (hidden on desktop / laptop by CSS) -->
-      <div class="mobile-controls" id="mobile-controls" aria-label="Touch driving controls" aria-hidden="true">
-        <div class="mctl-group mctl-left">
-          <button type="button" class="mbtn mbtn-steer" id="mbtn-left" data-touch="left" aria-label="Steer left">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H5"/><path d="M11 6l-6 6 6 6"/></svg>
-          </button>
-          <button type="button" class="mbtn mbtn-steer" id="mbtn-right" data-touch="right" aria-label="Steer right">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15"/><path d="M13 6l6 6-6 6"/></svg>
-          </button>
-        </div>
-
-        <div class="mctl-group mctl-right">
-          <button type="button" class="mbtn mbtn-brake" id="mbtn-brake" data-touch="brake" aria-label="Brake and reverse">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M6 13l6 6 6-6"/></svg>
-          </button>
-          <button type="button" class="mbtn mbtn-throttle" id="mbtn-throttle" data-touch="throttle" aria-label="Accelerate">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></svg>
-          </button>
-        </div>
-
-        <div class="mctl-utility" id="mctl-utility" aria-label="Game controls">
-          <button type="button" class="mutil" data-tap="pause" aria-label="Pause">
-            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="5.5" width="3.6" height="13" rx="1.2"/><rect x="13.4" y="5.5" width="3.6" height="13" rx="1.2"/></svg>
-          </button>
-          <button type="button" class="mutil mutil-wide hidden" id="mbtn-refuel" data-hold="refuel" aria-label="Hold to refuel">Refuel</button>
-          <button type="button" class="mutil mutil-wide hidden" id="mbtn-rescue" data-tap="rescue" aria-label="Call a tow">Tow</button>
-        </div>
-
-        <div class="mctl-topright" id="mctl-topright" aria-label="Camera, weather and horn">
-          <button type="button" class="mutil mutil-big" data-tap="toggleCamera" aria-label="Switch camera">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.1l1-1.6h6.8l1 1.6h1.1A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.2"/></svg>
-          </button>
-          <button type="button" class="mutil mutil-big" data-tap="cycleWeather" aria-label="Change weather">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.2 18h9.3a3.4 3.4 0 0 0 .5-6.76 5 5 0 0 0-9.55 1.5A2.7 2.7 0 0 0 7.2 18z"/></svg>
-          </button>
-          <button type="button" class="mutil mutil-big mctl-horn" data-hold="horn" aria-label="Horn (hold)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4h3l4.5 3.5V6.5L7 10H4z M15 9.2a4 4 0 0 1 0 5.6 M17.6 6.8a7.4 7.4 0 0 1 0 10.4"/></svg>
-          </button>
-        </div>
-      </div>
     </div>
 
     <!-- Menus -->

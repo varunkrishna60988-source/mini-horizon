@@ -2,6 +2,7 @@
 // Run with: npm test
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 
 const store = new Map();
 globalThis.localStorage = {
@@ -1218,13 +1219,13 @@ test('headlights: weather keeps its existing partial daytime boost; taillights s
   assert.ok(p1[0] > p0[0] && p1[2] > p0[2]);
 });
 
-// ---------------------------------------------------------------- mobile controls & orientation
+// ---------------------------------------------------------------- PC-only gate & touch input
 const MOB = await import('../src/core/mobile.js');
 const { Input } = await import('../src/core/input.js');
 
-console.log('mobile controls & orientation');
+console.log('PC-only gate & touch input');
 
-test('mobile detection: phones, tablets and in-app browsers get touch controls; desktops stay desktop', () => {
+test('mobile detection: phones, tablets and in-app browsers get the PC-only message; desktops stay desktop', () => {
   const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
   const android = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
   const instagram = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 331.0.0.0';
@@ -1252,20 +1253,21 @@ test('mobile detection: phones, tablets and in-app browsers get touch controls; 
   }), true);
 });
 
-test('mobile landscape stage: portrait phones rotate the stage sideways with no popup; landscape and desktop stay as-is', () => {
-  assert.equal(MOB.isLandscapeViewport(844, 390), true);
-  assert.equal(MOB.isLandscapeViewport(390, 844), false);
-  assert.equal(MOB.isLandscapeViewport(390, 390), false, 'square is not landscape');
-  assert.equal(MOB.isLandscapeViewport(0, 0), false);
-  // Portrait phone (auto-rotation off / in-app browser): same landscape stage dimensions, rotated.
-  assert.deepEqual(MOB.mobileStage({ isMobile: true, width: 390, height: 844 }), { width: 844, height: 390, rotated: true });
-  assert.deepEqual(MOB.mobileStage({ isMobile: true, width: 768, height: 1024 }), { width: 1024, height: 768, rotated: true });
-  // Real landscape viewport: no CSS rotation, just the viewport.
-  assert.deepEqual(MOB.mobileStage({ isMobile: true, width: 844, height: 390 }), { width: 844, height: 390, rotated: false });
-  // Desktop / laptop: never rotated, even in a tall window.
-  assert.deepEqual(MOB.mobileStage({ isMobile: false, width: 800, height: 1200 }), { width: 800, height: 1200, rotated: false });
-  // Missing dimensions fall back safely.
-  assert.deepEqual(MOB.mobileStage({ isMobile: true, width: 0, height: 0 }), { width: 0, height: 0, rotated: false });
+test('PC-only gate: message, early detection and no mobile controls / landscape / fullscreen layer remain', () => {
+  const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.ok(html.includes('Mini Horizon is a PC game'), 'PC-only headline present');
+  assert.ok(html.includes('Please open this link on a desktop or laptop to play.'), 'PC-only instruction present');
+  assert.ok(html.includes('pc-only-device'), 'early gate class present');
+  assert.ok(!/mobile-controls|mbtn-|mctl-|data-touch/.test(html), 'no mobile driving buttons in HTML');
+  const css = fs.readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+  assert.ok(!/mobile-controls|\.mbtn|\.ml-rot|is-mobile/.test(css), 'no mobile controls / landscape CSS remains');
+  const main = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.ok(main.includes("import('./game/game.js')"), '3D game is loaded dynamically after the PC-only check');
+  assert.ok(main.includes('showPcOnly'), 'mobile path shows the PC-only message');
+  const game = fs.readFileSync(new URL('../src/game/game.js', import.meta.url), 'utf8');
+  assert.ok(!/MobileShell|TouchControls|requestFullscreen|orientation\.lock|ml-rot|is-mobile/.test(game), 'no mobile shell / fullscreen / landscape code in the game');
+  assert.equal(fs.existsSync(new URL('../src/ui/mobile.js', import.meta.url)), false, 'mobile UI module removed');
+  assert.equal(MOB.mobileStage, undefined, 'landscape stage helper removed');
 });
 
 test('touch input: throttle / brake / steering work with multiple fingers and stop immediately on release', () => {

@@ -96,28 +96,9 @@ export class Menus {
   // --------------------------------------------------------------- how to
   showHowTo(from) {
     this.current = 'howto';
-    const mobile = document.body.classList.contains('is-mobile');
-    const controls = mobile
-      ? `
-        <p class="tips mobile-tips">
-          On a phone or tablet, use the large round buttons: <b>← →</b> on the bottom-left to steer
-          and <b>↑ ↓</b> on the bottom-right to accelerate, brake and reverse. Camera, weather and
-          the horn sit in the top-right corner (horn directly below the camera button); pause is
-          at the top-centre. Turn your phone sideways — the game rotates itself if the browser
-          will not.
-        </p>
-        <div class="keys">
-          <div><kbd>←</kbd><kbd>→</kbd></div><div>Steer left / right (bottom-left)</div>
-          <div><kbd>↑</kbd></div><div>Accelerate (hold, bottom-right)</div>
-          <div><kbd>↓</kbd></div><div>Brake, then reverse (hold, bottom-right)</div>
-          <div><kbd>Camera</kbd></div><div>Switch camera (top-right)</div>
-          <div><kbd>Weather</kbd></div><div>Change weather (top-right)</div>
-          <div><kbd>Horn</kbd></div><div>Sound the horn (hold, top-right below camera)</div>
-          <div><kbd>Refuel</kbd></div><div>Hold beside a pump to fill up</div>
-          <div><kbd>Tow</kbd></div><div>Call a tow when the tank is empty</div>
-          <div><kbd>Pause</kbd></div><div>Pause menu (top-centre)</div>
-        </div>`
-      : `
+    const panel = el(`
+      <div class="panel">
+        <h2>How to play</h2>
         <div class="keys">
           <div><kbd>W</kbd><kbd>↑</kbd></div><div>Accelerate</div>
           <div><kbd>S</kbd><kbd>↓</kbd></div><div>Brake, then reverse</div>
@@ -129,16 +110,11 @@ export class Menus {
           <div><kbd>E</kbd></div><div>Hold at a petrol station to refuel</div>
           <div><kbd>R</kbd></div><div>Call a tow when the tank is empty</div>
           <div><kbd>Esc</kbd></div><div>Pause menu</div>
-        </div>`;
-    const refuelKey = mobile ? 'REFUEL' : 'E';
-    const panel = el(`
-      <div class="panel">
-        <h2>How to play</h2>
-        ${controls}
+        </div>
         <p class="tips">
           You start with <b>30 L</b> of fuel in a <b>50 L</b> tank and <b>₹1,000</b> in your wallet.
           Fuel costs <b>₹100 per litre</b>. The road runs from the city through the countryside, over the mountain pass and across the bridge to the plains.
-          There are three petrol stations beside it. Park beside a pump, stop, and hold <b>${refuelKey}</b> to fill up.
+          There are three petrol stations beside it. Park beside a pump, stop, and hold <b>E</b> to fill up.
           Every kilometre you drive pays a <b>₹250 distance reward</b> automatically.
           The minimap shows the road and the stations. The game saves automatically.
         </p>
