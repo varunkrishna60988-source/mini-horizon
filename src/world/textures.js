@@ -4,6 +4,29 @@
 import * as THREE from 'three';
 import { mulberry32 } from './utils.js';
 
+// Mobile-only texture budget. Phones render on small screens with modest GPUs, so the
+// procedural detail sets are generated at half resolution and with light anisotropic
+// filtering. Desktop stays at scale 1 / full anisotropy (identical to before).
+let texScale = 1;
+let maxAniso = 16;
+
+/** Configure procedural texture resolution. Call once before building the world. */
+export function setTextureQuality(mobile = false) {
+  texScale = mobile ? 0.5 : 1;
+  maxAniso = mobile ? 2 : 16;
+}
+
+/** Scaled texture resolution (rounded to a sane minimum, powers of two for mipmaps). */
+function texSize(n) {
+  return Math.max(64, Math.round(n * texScale));
+}
+
+/** Apply anisotropic filtering, capped to the active (mobile-aware) budget. */
+export function capAnisotropy(tex, aniso = 8) {
+  tex.anisotropy = Math.min(aniso, maxAniso);
+  return tex;
+}
+
 function canvas(w, h) {
   const c = document.createElement('canvas');
   c.width = w;
@@ -18,8 +41,7 @@ function texture(c, { repeat = true, srgb = true, aniso = 8 } = {}) {
     t.wrapS = THREE.RepeatWrapping;
     t.wrapT = THREE.RepeatWrapping;
   }
-  t.anisotropy = aniso;
-  return t;
+  return capAnisotropy(t, aniso);
 }
 
 /** Tileable value-noise field, values 0..1, size x size. */
@@ -106,7 +128,7 @@ export function heightFieldToNormalTexture(height, size, strength = 2.0, { repea
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
   }
-  tex.anisotropy = aniso;
+  capAnisotropy(tex, aniso);
   tex.needsUpdate = true;
   return tex;
 }
@@ -131,7 +153,7 @@ export function scalarFieldToRoughnessTexture(values, size, { repeat = true, ani
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
   }
-  tex.anisotropy = aniso;
+  capAnisotropy(tex, aniso);
   tex.needsUpdate = true;
   return tex;
 }
@@ -308,7 +330,7 @@ export function asphaltTexture(style = 'white') {
 // ------------------------------------------------------- generic detail map
 /** Natural ground micro-detail (grass/soil mottling, mean ~0.86 so vertex colours stay vibrant). */
 export function groundDetailTexture() {
-  const S = 512;
+  const S = texSize(512);
   const [c, g] = canvas(S, S);
   const f = fbmField(S, 5, [3, 6, 12, 24], 0.55);
   const f2 = fbmField(S, 23, [32, 64, 128], 0.6);
@@ -334,7 +356,7 @@ export function groundDetailTexture() {
 }
 
 export function concreteTexture() {
-  const S = 512;
+  const S = texSize(512);
   const [c, g] = canvas(S, S);
   const f = fbmField(S, 3, [4, 8, 16, 32], 0.48);
   const sp = tileNoise(S, 128, 61);
@@ -404,7 +426,7 @@ function barkFields(S = 512) {
 }
 
 export function barkTexture() {
-  const S = 512;
+  const S = texSize(512);
   const [c, g] = canvas(S, S);
   const { h, c: fine } = barkFields(S);
   const lichen = fbmField(S, 211, [6, 12, 24], 0.5);
@@ -435,7 +457,7 @@ export function barkTexture() {
 /** Bark PBR set: map + normal + roughness. */
 export function barkPBR() {
   const map = barkTexture();
-  const S = 512;
+  const S = texSize(512);
   const { h, c: fine } = barkFields(S);
   const height = new Float32Array(S * S);
   const rough = new Float32Array(S * S);
@@ -473,7 +495,7 @@ function leafShape(g, x, y, len, wid, ang, fill, vein, veinAlpha = 0.4) {
 /** Leaf spray: thousands of painterly leaves clustered on twigs with a ragged, transparent silhouette. */
 export function leafClusterTexture() {
   const S = 512; // drawing coordinate space (all sizes below are in these units)
-  const RES = 1024; // crisp raster resolution for close-up canopies
+  const RES = texSize(1024); // crisp raster resolution for close-up canopies (half on phones)
   const [c, g] = canvas(RES, RES);
   g.scale(RES / S, RES / S);
   const rand = mulberry32(21);
@@ -549,7 +571,7 @@ export function leafClusterTexture() {
 /** Japanese sakura (cherry blossom) spray: layered pink-white blossom clusters on dark twigs. */
 export function sakuraClusterTexture() {
   const S = 512; // drawing coordinate space
-  const RES = 1024; // crisp raster resolution so nearby blossoms stay smooth
+  const RES = texSize(1024); // crisp raster resolution so nearby blossoms stay smooth (half on phones)
   const [c, g] = canvas(RES, RES);
   g.scale(RES / S, RES / S);
   const rand = mulberry32(88);
@@ -1244,7 +1266,7 @@ export function plateTexture(text) {
 /** Full PBR asphalt texture set: mottled aggregate albedo + aggregate normal + polished wheel-track roughness. */
 export function asphaltPBR(style = 'white') {
   const map = asphaltTexture(style);
-  const S = 512;
+  const S = texSize(512);
   const seed = style === 'white' ? 17 : 37;
   const macro = fbmField(S, seed, [2, 4, 8], 0.45);
   const agg = tileNoise(S, 128, seed + 19);
@@ -1273,7 +1295,7 @@ export function asphaltPBR(style = 'white') {
 /** Full PBR terrain ground detail set: natural albedo + normal + roughness. */
 export function groundDetailPBR() {
   const map = groundDetailTexture();
-  const S = 512;
+  const S = texSize(512);
   const f1 = fbmField(S, 19, [4, 8, 16, 32, 64]);
   const f2 = tileNoise(S, 256, 89);
   const f3 = fbmField(S, 47, [32, 64, 128], 0.6);
@@ -1291,7 +1313,7 @@ export function groundDetailPBR() {
 /** Full PBR concrete / pavement set: crisp bevelled slab joints with smooth stone surface. */
 export function concretePBR() {
   const map = concreteTexture();
-  const S = 512;
+  const S = texSize(512);
   const f = fbmField(S, 41, [4, 8, 16, 32], 0.42);
   const sp = tileNoise(S, 128, 63);
   const height = new Float32Array(S * S);
@@ -1477,7 +1499,7 @@ export function facadePBR(kind) {
 // ------------------------------------------------------------------ rocks
 /** Neutral grey rock PBR set (tinted by instance/vertex colour): strata, fractures, speckle. */
 export function rockPBR() {
-  const S = 512;
+  const S = texSize(512);
   const [c, g] = canvas(S, S);
   const macro = fbmField(S, 131, [2, 4, 8, 16], 0.55);
   const fine = tileNoise(S, 128, 137);
@@ -1521,7 +1543,7 @@ export function rockPBR() {
 // ------------------------------------------------------------------ water
 /** Tileable animated water normal / roughness set for the lake. */
 export function waterPBR() {
-  const S = 512;
+  const S = texSize(512);
   const a = fbmField(S, 301, [3, 6, 12, 24], 0.55);
   const b = tileNoiseXY(S, 8, 14, 311);
   const c = tileNoiseXY(S, 14, 8, 313);
@@ -1968,7 +1990,7 @@ export function neonSignTexture(text, {
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
+  capAnisotropy(t, 8);
   return t;
 }
 
@@ -2094,7 +2116,7 @@ export function billboardTexture(spec = {}) {
 
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
+  capAnisotropy(t, 8);
   return t;
 }
 
@@ -2114,7 +2136,7 @@ export function radialGlowTexture(power = 2.0) {
   g.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  capAnisotropy(t, 4);
   return t;
 }
 
@@ -2148,7 +2170,7 @@ export function lampPoolTexture() {
   g.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  capAnisotropy(t, 4);
   return t;
 }
 
@@ -2179,6 +2201,6 @@ export function wetStreakTexture() {
   g.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  capAnisotropy(t, 4);
   return t;
 }

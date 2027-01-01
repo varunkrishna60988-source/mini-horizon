@@ -33,6 +33,7 @@ export class Input {
     this.thr = 0; // smoothed throttle pedal 0..1
     this.brk = 0; // smoothed brake pedal 0..1
     this.enabled = false; // only true while actually driving
+    this._touchSteer = false; // touch steering uses snappier easing than the keyboard
 
     this._onDown = (e) => {
       if (e.target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) && e.code !== 'Escape') return;
@@ -70,6 +71,7 @@ export class Input {
     const on = !!active;
     if (this.touch[name] === on) return;
     this.touch[name] = on;
+    if (name === 'left' || name === 'right') this._touchSteer = true;
     if (!on) {
       if (name === 'throttle' && !this._keyHeld('throttle')) this.thr = 0;
       if (name === 'brake' && !this._keyHeld('brake')) this.brk = 0;
@@ -100,17 +102,27 @@ export class Input {
   /** Call once per frame to ease the steering wheel. */
   update(dt) {
     const target = this.enabled ? (this._held('left') ? 1 : 0) - (this._held('right') ? 1 : 0) : 0;
-    const rate = target === 0 ? 7 : Math.sign(target) !== Math.sign(this.steer) && this.steer !== 0 ? 10 : 4.5;
+    // Keyboard steering keeps its original progressive rates. Touch steering snaps in and
+    // re-centres noticeably faster so the on-screen wheel feels immediate under a thumb.
+    const touchSteer = this._touchSteer && !this._keyHeld('left') && !this._keyHeld('right');
+    let rate;
+    if (touchSteer) rate = target === 0 ? 10 : Math.sign(target) !== Math.sign(this.steer) && this.steer !== 0 ? 12 : 7.5;
+    else rate = target === 0 ? 7 : Math.sign(target) !== Math.sign(this.steer) && this.steer !== 0 ? 10 : 4.5;
     this.steer += (target - this.steer) * Math.min(1, rate * dt);
-    if (Math.abs(this.steer) < 0.001) this.steer = 0;
+    if (Math.abs(this.steer) < 0.001) {
+      this.steer = 0;
+      if (!this.touch.left && !this.touch.right) this._touchSteer = false;
+    }
     // pedals ease in and out instead of snapping, which makes the car feel progressive;
     // a touch pedal ramps up noticeably quicker so buttons feel responsive under a thumb.
     const touchThrottle = this.touch.throttle && !this._keyHeld('throttle');
+    const touchBrake = this.touch.brake && !this._keyHeld('brake');
     const wantT = this.enabled && this._held('throttle') ? 1 : 0;
     const wantB = this.enabled && this._held('brake') ? 1 : 0;
-    const attackT = touchThrottle ? 9 : 3.2;
+    const attackT = touchThrottle ? 12 : 3.2;
+    const attackB = touchBrake ? 9 : 6;
     this.thr += (wantT - this.thr) * Math.min(1, (wantT > this.thr ? attackT : 7) * dt);
-    this.brk += (wantB - this.brk) * Math.min(1, (wantB > this.brk ? 6 : 10) * dt);
+    this.brk += (wantB - this.brk) * Math.min(1, (wantB > this.brk ? attackB : 10) * dt);
     if (this.thr < 0.002) this.thr = 0;
     if (this.brk < 0.002) this.brk = 0;
   }
@@ -135,5 +147,6 @@ export class Input {
     this.steer = 0;
     this.thr = 0;
     this.brk = 0;
+    this._touchSteer = false;
   }
 }

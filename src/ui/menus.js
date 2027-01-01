@@ -101,9 +101,10 @@ export class Menus {
       ? `
         <p class="tips mobile-tips">
           On a phone or tablet, use the large round buttons: <b>← →</b> on the bottom-left to steer
-          and <b>↑ ↓</b> on the bottom-right to accelerate, brake and reverse. Camera and weather sit
-          in the top-right corner; pause and horn are at the top-centre. Turn your phone sideways —
-          the game rotates itself if the browser will not.
+          and <b>↑ ↓</b> on the bottom-right to accelerate, brake and reverse. Camera, weather and
+          the horn sit in the top-right corner (horn directly below the camera button); pause is
+          at the top-centre. Turn your phone sideways — the game rotates itself if the browser
+          will not.
         </p>
         <div class="keys">
           <div><kbd>←</kbd><kbd>→</kbd></div><div>Steer left / right (bottom-left)</div>
@@ -111,6 +112,7 @@ export class Menus {
           <div><kbd>↓</kbd></div><div>Brake, then reverse (hold, bottom-right)</div>
           <div><kbd>Camera</kbd></div><div>Switch camera (top-right)</div>
           <div><kbd>Weather</kbd></div><div>Change weather (top-right)</div>
+          <div><kbd>Horn</kbd></div><div>Sound the horn (hold, top-right below camera)</div>
           <div><kbd>Refuel</kbd></div><div>Hold beside a pump to fill up</div>
           <div><kbd>Tow</kbd></div><div>Call a tow when the tank is empty</div>
           <div><kbd>Pause</kbd></div><div>Pause menu (top-centre)</div>

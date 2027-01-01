@@ -7,7 +7,7 @@ import { ROAD_Y, STATIONS, terrainHeight, roadYAt, WORLD } from '../game/terrain
 import {
   VIEWPOINT, isCity, isMountainRoad, nearStation, CITY_END_Z, CROSS_STREETS, nearCrossing,
 } from '../game/layout.js';
-import { asphaltPBR, concretePBR, radialGlowTexture, lampPoolTexture } from './textures.js';
+import { asphaltPBR, concretePBR, radialGlowTexture, lampPoolTexture, capAnisotropy } from './textures.js';
 import { applyAnimeShading } from './animeToon.js';
 import { mergeColoured, makeInstanced, signMesh, mulberry32 } from './utils.js';
 
@@ -77,7 +77,7 @@ function chevronTexture() {
   g.strokeStyle = '#1c1c1c'; g.lineWidth = 10; g.strokeRect(5, 5, 246, 182);
   g.lineWidth = 26; g.lineCap = 'butt'; g.lineJoin = 'miter';
   g.beginPath(); g.moveTo(70, 30); g.lineTo(150, 96); g.lineTo(70, 162); g.stroke();
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; capAnisotropy(t, 8);
   return t;
 }
 function speedTexture(n) {
@@ -87,7 +87,7 @@ function speedTexture(n) {
   g.strokeStyle = '#c4272d'; g.lineWidth = 22; g.beginPath(); g.arc(128, 128, 108, 0, 7); g.stroke();
   g.fillStyle = '#1b1b1b'; g.font = '700 120px "Helvetica Neue",Arial,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText(String(n), 128, 136);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; capAnisotropy(t, 8);
   return t;
 }
 function warningTexture(kind) {
@@ -105,7 +105,7 @@ function warningTexture(kind) {
   } else if (kind === 'hairpin') { g.moveTo(104, 205); g.lineTo(104, 110); g.quadraticCurveTo(104, 78, 128, 78); g.quadraticCurveTo(152, 78, 152, 110); g.lineTo(152, 150); }
   else { g.moveTo(128, 88); g.lineTo(128, 150); g.moveTo(128, 182); g.lineTo(128, 186); } // exclamation mark
   g.stroke();
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; capAnisotropy(t, 8);
   return t;
 }
 
@@ -128,7 +128,7 @@ function zebraTexture() {
     }
   }
   const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  t.colorSpace = THREE.SRGBColorSpace; capAnisotropy(t, 16); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
   return t;
 }
 
@@ -155,7 +155,7 @@ function laneArrowTexture() {
     g.fillRect(rnd() * W, rnd() * H, 2 + rnd() * 7, 3 + rnd() * 10);
   }
   const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16;
+  t.colorSpace = THREE.SRGBColorSpace; capAnisotropy(t, 16);
   return t;
 }
 

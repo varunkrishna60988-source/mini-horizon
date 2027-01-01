@@ -31,7 +31,7 @@ import {
   awardDistanceMilestones,
 } from './gamestate.js';
 import { STATIONS, nearestStation, stationInRange, journeyProgress, roadRespawnPose, WORLD, ROUTE_LENGTH } from './terrain.js';
-import { qualityProfile, detectDefaultTier, AutoQuality, validQuality, MOBILE_AUTO_TIER } from '../core/graphics.js';
+import { qualityProfile, detectDefaultTier, AutoQuality, validQuality, MOBILE_AUTO_TIER, MOBILE_GOVERNOR_OPTS } from '../core/graphics.js';
 import { Hud } from '../ui/hud.js';
 import { Minimap } from '../ui/minimap.js';
 import { Menus } from '../ui/menus.js';
@@ -56,7 +56,8 @@ export class Game {
     this._initQuality();
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, 10000);
-    this.world = buildWorld(this.scene, this.renderer);
+    // Mobile builds lighter procedural textures and a smaller city sign atlas; desktop is unchanged.
+    this.world = buildWorld(this.scene, this.renderer, { mobile: this._isMobile });
     this.minimap = new Minimap(document.getElementById('hud-minimap'));
     this.minimap.prebuild();
     this.carModel = createCarModel();
@@ -68,7 +69,7 @@ export class Game {
     // the windscreen overlay is a child of the camera, so the camera must live
     // in the scene graph for it to be rendered
     this.scene.add(this.camera);
-    this.weatherFx = createWeatherFx(this.camera);
+    this.weatherFx = createWeatherFx(this.camera, { mobile: this._isMobile });
     this.view = { ...this.car }; // render-time copy of the car, interpolated between physics steps
     this.prev = { x: this.car.x, y: this.car.y, z: this.car.z, heading: this.car.heading };
     this.world.prime(this.car.x, this.car.z, 96);
@@ -190,11 +191,12 @@ export class Game {
     this._isMobile = !!(this.mobileShell && this.mobileShell.isMobile);
     this.settings.quality = validQuality(this.settings.quality);
     this._auto = this.settings.quality === 'auto';
-    // Phones/tablets start on the sharp, high-detail mobile preset; desktops keep their
-    // existing conservative auto detection and pixel-ratio caps untouched.
+    // Phones/tablets start on the clear, 60 FPS-focused mobile Medium preset; desktops keep
+    // their existing conservative auto detection and pixel-ratio caps untouched.
     this.autoTier = this._auto ? (this._isMobile ? MOBILE_AUTO_TIER : this._detectAutoTier()) : null;
-    // Mobile keeps a higher resolution floor so the auto governor never turns the picture blurry.
-    this._governor = this._auto ? new AutoQuality(this.autoTier, { minScale: this._isMobile ? 0.8 : 0.55 }) : null;
+    // Mobile keeps a higher resolution floor (0.75x of the ~2x preset still renders above
+    // 1x CSS pixels) and reacts faster; desktop keeps its original governor settings.
+    this._governor = this._auto ? new AutoQuality(this.autoTier, this._isMobile ? MOBILE_GOVERNOR_OPTS : { minScale: 0.55 }) : null;
     this._profile = qualityProfile(
       this._auto ? 'auto' : this.settings.quality,
       this.autoTier || (this._isMobile ? MOBILE_AUTO_TIER : 'medium'),
@@ -270,11 +272,16 @@ export class Game {
     this._auto = q === 'auto';
     if (this._auto) {
       if (!this._governor) {
-        // switching from a manual preset: start the governor from the tier already in use
+        // Switching from a manual preset: phones return to their Medium default, desktop keeps
+        // starting the governor from the tier that was already in use.
+        const startTier = this._isMobile
+          ? MOBILE_AUTO_TIER
+          : (this._profile ? this._profile.tier : this._detectAutoTier());
         this._governor = new AutoQuality(
-          this._profile ? this._profile.tier : this._detectAutoTier(),
-          { minScale: this._isMobile ? 0.8 : 0.55 },
+          startTier,
+          this._isMobile ? MOBILE_GOVERNOR_OPTS : { minScale: 0.55 },
         );
+        this.autoTier = startTier;
       }
       if (settingChanged) this._governor.resetWindow(0.35);
     } else {
@@ -283,7 +290,7 @@ export class Game {
     }
     this._setProfile(qualityProfile(
       q,
-      this.autoTier || (this._profile ? this._profile.tier : 'medium'),
+      this.autoTier || (this._isMobile ? MOBILE_AUTO_TIER : (this._profile ? this._profile.tier : 'medium')),
       { mobile: this._isMobile },
     ));
     if (persist) saveSettings(this.settings);
@@ -712,10 +719,10 @@ export class Game {
       this.hud.toast(`Weather: ${weatherLabel(this.world.weather.targetState)}`, 2600);
     }
     this.world.update(this.camera, this._profile.vegBuildMs, dt, v);
-    // The circular minimap is a 2D canvas layer: 20 Hz is plenty smooth and leaves the
-    // browser compositor free while recording.
+    // The circular minimap is a 2D canvas layer: 20 Hz is plenty smooth on desktop (15 Hz on
+    // phones) and leaves the browser compositor free while recording.
     this._mapAccum = (this._mapAccum || 0) + dt;
-    if (this._mapAccum >= 0.05) {
+    if (this._mapAccum >= (mobile ? 0.066 : 0.05)) {
       this._mapAccum = 0;
       this.minimap.update(v);
     }

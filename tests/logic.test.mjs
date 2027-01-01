@@ -494,29 +494,72 @@ test('four graphics presets plus auto exist, with a clear cost ordering', () => 
   }
 });
 
-test('mobile graphics presets: sharp high-DPI rendering and high detail by default', () => {
-  assert.equal(GFX.MOBILE_AUTO_TIER, 'high');
-  // Mobile auto starts on the sharp high tier (not the old blurry sub-1x medium guess).
+test('mobile graphics presets: crisp medium default for 60 FPS, lighter budgets, optional high tiers', () => {
+  assert.equal(GFX.MOBILE_AUTO_TIER, 'medium');
+  // Mobile auto starts on the clear, performance-balanced Medium tier: ~2x rendering, not 3x.
   const auto = GFX.qualityProfile('auto', GFX.MOBILE_AUTO_TIER, { mobile: true });
-  assert.equal(auto.tier, 'high');
+  assert.equal(auto.tier, 'medium');
   assert.equal(auto.mobile, true);
-  assert.equal(auto.pixelRatio, 3, 'accepts up to 3x device pixels');
-  assert.ok(auto.maxPixels >= 2500000, 'large pixel budget so DPR 2-3 phones render near native');
-  assert.ok(auto.skyQuality >= GFX.GRAPHICS_PRESETS.high.skyQuality);
-  assert.ok(auto.vegLod0 >= GFX.GRAPHICS_PRESETS.high.vegLod0);
-  assert.ok(auto.rainDensity === 1, 'full rain detail on mobile');
+  assert.equal(auto.pixelRatio, 2, 'crisp 2x cap on the default mobile tier');
+  assert.ok(auto.maxPixels >= 1200000 && auto.maxPixels <= 1600000, 'about 1.4 M pixel budget');
+  // 844x390 CSS stage at DPR 3: budget allows just over 2x -> clamped to the 2x cap, never sub-1x.
+  const phoneEffective = Math.min(2, Math.sqrt(auto.maxPixels / (844 * 390)));
+  assert.ok(phoneEffective >= 1.9, `844x390 renders at ${phoneEffective.toFixed(2)}x on default mobile`);
+  assert.ok(auto.skyQuality <= 2, 'cheap sky clouds on the default mobile tier');
+  assert.ok(auto.vegBuildMs <= 1.2, 'small per-frame foliage build budget');
+  assert.ok(auto.vegLod2 <= 480, 'shorter foliage draw distance than the desktop high tier');
+  assert.ok(auto.rainDensity > 0 && auto.rainDensity < 1, 'reduced rain density on the default mobile tier');
+  assert.ok(auto.carCull < 240 && auto.lampRange < 250);
+  // High / Ultra remain selectable for powerful phones.
+  assert.equal(GFX.qualityProfile('high', 'medium', { mobile: true }).pixelRatio, 3);
+  assert.equal(GFX.qualityProfile('ultra', 'medium', { mobile: true }).maxPixels, 3600000);
+  // Each mobile tier stays sharper than its desktop counterpart, cheaper in every detail knob,
+  // and there are no post-processing passes on any tier.
+  const keys = ['pixelRatio', 'maxPixels', 'skyQuality', 'vegBuildMs', 'vegLod0', 'vegLod1', 'vegLod2', 'vegUnload', 'carCull', 'lampRange', 'stationRange', 'rainDensity'];
   for (const tier of GFX.GRAPHICS_TIERS) {
     const desktop = GFX.qualityProfile(tier, 'medium');
     const mobile = GFX.qualityProfile(tier, 'medium', { mobile: true });
     assert.equal(mobile.tier, tier);
     assert.equal(mobile.mobile, true);
     assert.ok(mobile.pixelRatio > desktop.pixelRatio, `${tier}: sharper pixel ratio on mobile`);
-    assert.ok(mobile.maxPixels > desktop.maxPixels, `${tier}: larger pixel budget on mobile`);
+    assert.ok(mobile.maxPixels >= desktop.maxPixels, `${tier}: pixel budget on mobile`);
+    for (const k of keys) assert.ok(Number.isFinite(mobile[k]), `${tier}.${k}`);
+    // The default mobile tiers stay well below even a desktop High detail budget.
+    if (tier === 'low' || tier === 'medium') {
+      for (const k of ['vegBuildMs', 'vegLod0', 'vegLod1', 'vegLod2', 'vegUnload', 'carCull', 'lampRange', 'stationRange']) {
+        assert.ok(mobile[k] <= GFX.GRAPHICS_PRESETS.high[k], `${tier}.${k} must stay within the desktop High budget`);
+      }
+    }
     assert.equal(mobile.msaa, 0);
     assert.equal(mobile.shadows, false);
     assert.equal(mobile.ao, false);
     assert.equal(mobile.bloom, false);
+    if (tier !== 'low') assert.ok(mobile.rainDensity <= desktop.rainDensity);
   }
+  for (let i = 1; i < GFX.GRAPHICS_TIERS.length; i++) {
+    const lo = GFX.qualityProfile(GFX.GRAPHICS_TIERS[i - 1], 'medium', { mobile: true });
+    const hi = GFX.qualityProfile(GFX.GRAPHICS_TIERS[i], 'medium', { mobile: true });
+    for (const k of keys) assert.ok(hi[k] >= lo[k], `mobile ${k} must not decrease from ${GFX.GRAPHICS_TIERS[i - 1]} to ${GFX.GRAPHICS_TIERS[i]}`);
+  }
+  // Mobile governor: reacts in 0.4 s windows, keeps a 0.75x resolution floor (still >= ~1.5x CSS
+  // pixels on a DPR 2-3 phone) and can still drop a preset tier when a device struggles.
+  assert.equal(GFX.MOBILE_GOVERNOR_OPTS.window, 0.4);
+  assert.equal(GFX.MOBILE_GOVERNOR_OPTS.minScale, 0.75);
+  assert.equal(GFX.MOBILE_GOVERNOR_OPTS.maxTier, 'medium');
+  const mobileGov = new GFX.AutoQuality('medium', GFX.MOBILE_GOVERNOR_OPTS);
+  for (let i = 0; i < 20; i++) mobileGov.sample(0.04); // 0.35 s cooldown + 0.4 s window at 25 FPS
+  assert.ok(mobileGov.scale < 1 && mobileGov.scale >= 0.75, `mobile governor scales within its floor (${mobileGov.scale})`);
+  // A fast 120 Hz phone (or headless test run) must stay on the Medium default instead of
+  // silently climbing to High / Ultra; resolution scale can still recover to 1x.
+  const fastGov = new GFX.AutoQuality('medium', GFX.MOBILE_GOVERNOR_OPTS);
+  fastGov.scale = 0.8;
+  for (let i = 0; i < 800; i++) fastGov.sample(1 / 120);
+  assert.equal(fastGov.tier, 'medium', 'mobile auto never climbs above Medium');
+  assert.equal(fastGov.scale, 1, 'resolution scale recovers on headroom');
+  // Desktop auto governor keeps its original unlimited headroom climb.
+  const desktopGov = new GFX.AutoQuality('medium');
+  for (let i = 0; i < 800; i++) desktopGov.sample(1 / 120);
+  assert.ok(desktopGov.tier !== 'medium', `desktop governor still climbs on headroom (${desktopGov.tier})`);
   // An explicit saved tier still wins on mobile.
   assert.equal(GFX.qualityProfile('low', 'high', { mobile: true }).tier, 'low');
 });
@@ -1249,6 +1292,11 @@ test('touch input: throttle / brake / steering work with multiple fingers and st
     for (let i = 0; i < 12; i++) {
       input.update(1 / 60);
       assert.ok(input.steer >= prevSteer - 1e-12, 'steering eases in smoothly');
+      if (i === 2) {
+        // Touch controls respond within three frames (~50 ms): snappier than the keyboard rates.
+        assert.ok(input.steer > 0.28, `touch steering reaches ${input.steer} within 3 frames`);
+        assert.ok(input.throttle > 0.42, `touch throttle reaches ${input.throttle} within 3 frames`);
+      }
       prevSteer = input.steer;
     }
     assert.ok(input.steer > 0.4, `left steer ${input.steer}`);
@@ -1271,13 +1319,24 @@ test('touch input: throttle / brake / steering work with multiple fingers and st
     for (let i = 0; i < 90; i++) input.update(1 / 60);
     assert.ok(Math.abs(input.steer) < 1e-6, 'wheel returns to centre after release');
 
-    // Brake / reverse pedal also drops immediately on release.
+    // Brake / reverse pedal also drops immediately on release and eases in faster under a thumb.
     input.setTouch('brake', true);
+    input.update(1 / 30);
+    assert.ok(input.brake > 0.25, `touch brake eases in quickly (${input.brake})`);
     input.update(0.1);
     assert.ok(input.brake > 0.4, `brake ${input.brake}`);
     input.setTouch('brake', false);
     assert.equal(input.brake, 0, 'brake stops immediately');
     assert.equal(input.brk, 0);
+
+    // Keyboard steering keeps its original, slower progressive rate.
+    input.reset();
+    target.fire('keydown', { code: 'KeyD', repeat: false, preventDefault() {} });
+    for (let i = 0; i < 3; i++) input.update(1 / 60);
+    assert.ok(Math.abs(input.steer) > 0.15 && Math.abs(input.steer) < 0.28, `keyboard steering unchanged (${input.steer})`);
+    target.fire('keyup', { code: 'KeyD' });
+    for (let i = 0; i < 90; i++) input.update(1 / 60);
+    assert.ok(Math.abs(input.steer) < 1e-6, 'keyboard steering re-centres');
 
     // A held keyboard key keeps working alongside touch: letting go of the button does not cut it off.
     target.fire('keydown', { code: 'KeyW', repeat: false, preventDefault() {} });

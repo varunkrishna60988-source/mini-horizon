@@ -8,13 +8,17 @@ import { createLivingCity } from './living.js';
 import { createVegetation } from './vegetation.js';
 import { createEnvironment } from './environment.js';
 import { WeatherSystem } from './weather.js';
+import { setTextureQuality } from './textures.js';
 
 /**
  * Assembles the whole MINI HORIZON world: terrain, road network, city, petrol stations and the
  * streamed vegetation, plus the sky / lighting / weather. Returns the collision grid and the
  * handles the game loop needs (station pump displays, vegetation streaming, weather state).
+ * `opts.mobile` selects the lighter phone texture budgets; desktop is unchanged.
  */
-export function buildWorld(scene, renderer) {
+export function buildWorld(scene, renderer, opts = {}) {
+  const mobile = !!opts.mobile;
+  setTextureQuality(mobile);
   const colliders = new ColliderGrid(24);
   const world = new THREE.Group();
   world.name = 'world';
@@ -25,7 +29,7 @@ export function buildWorld(scene, renderer) {
   world.add(road.root);
   const stations = createStations(colliders);
   world.add(stations.group);
-  const city = createCity(colliders);
+  const city = createCity(colliders, { mobile });
   world.add(city.group);
   const living = createLivingCity(colliders);
   world.add(living.group);

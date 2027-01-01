@@ -61,7 +61,8 @@ class Acc {
   }
 }
 
-export function createCity(colliders) {
+export function createCity(colliders, opts = {}) {
+  const mobile = !!opts.mobile;
   const root = new THREE.Group();
   root.name = 'city';
   const rand = mulberry32(2026);
@@ -760,9 +761,12 @@ export function createCity(colliders) {
       }
       return rects;
     };
-    let size = 2048, rects = pack(size);
-    if (!rects) { size = 4096; rects = pack(size); }
-    if (!rects) { size = 8192; rects = pack(size); }
+    // Phones pack signs into a smaller atlas (less canvas / GPU memory); larger sizes stay
+    // available as fallbacks if the sign set outgrows it.
+    let size = mobile ? 1024 : 2048, rects = pack(size);
+    if (!rects) { size *= 2; rects = pack(size); }
+    if (!rects) { size *= 2; rects = pack(size); }
+    if (!rects) { size *= 2; rects = pack(size); }
     const cv = document.createElement('canvas');
     cv.width = size; cv.height = size;
     const g = cv.getContext('2d');
@@ -770,7 +774,7 @@ export function createCity(colliders) {
     for (const it of list) { const r = rects.get(it); g.drawImage(it.tex.image, r.x, r.y); }
     const atlas = new THREE.CanvasTexture(cv);
     atlas.colorSpace = THREE.SRGBColorSpace;
-    atlas.anisotropy = 8;
+    atlas.anisotropy = mobile ? 2 : 8;
     atlas.wrapS = atlas.wrapT = THREE.ClampToEdgeWrapping;
     atlas.needsUpdate = true;
 

@@ -93,7 +93,7 @@ function bladeTexture() {
   return t;
 }
 
-export function createWeatherFx(camera) {
+export function createWeatherFx(camera, { mobile = false } = {}) {
   const root = new THREE.Group();
   root.name = 'weather-fx';
   root.renderOrder = 999;
@@ -105,7 +105,7 @@ export function createWeatherFx(camera) {
   const drops = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1),
     new THREE.MeshBasicMaterial({
-      map: dropletTexture(),
+      map: dropletTexture(mobile ? 256 : 512),
       transparent: true,
       opacity: 0,
       depthTest: false,

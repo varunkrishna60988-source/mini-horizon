@@ -264,11 +264,16 @@ body.is-mobile {
   --mctl-bottom: max(16px, var(--safe-b));
   --mctl-lift: calc(var(--mctl-bottom) + var(--mbtn-size) + 12px);
 
-  /* Top utility buttons: pause / horn stay compact; camera / weather are larger targets
-     anchored in the top-right corner. */
+  /* Top utility buttons: pause stays compact at top-centre; camera / weather / horn are
+     larger targets anchored in the top-right corner (camera + weather on top, horn below). */
   --mutil-size: clamp(42px, 11vmin, 52px);
   --mutil-big: clamp(56px, 15.5vmin, 68px);
   --mutil-gap: clamp(8px, 2.2vmin, 12px);
+}
+/* Short stages (landscape or the rotated portrait fallback, where the logical height is the
+   smaller viewport side): keep the two-row right-hand cluster clear of the driving pads. */
+@media (max-height: 340px), (max-width: 340px) {
+  body.is-mobile { --mutil-big: clamp(48px, 14.5vmin, 68px); --mutil-gap: 8px; }
 }
 /* Forced sideways stage: physical top/right/bottom/left map to logical left/top/right/bottom. */
 body.is-mobile.ml-rot {
@@ -315,8 +320,11 @@ body.is-mobile.ml-rot {
 }
 .mctl-topright {
   position: absolute; top: calc(max(10px, var(--safe-t)) + 46px); right: max(16px, var(--safe-r));
-  display: flex; align-items: center; gap: var(--mutil-gap); pointer-events: none;
+  display: grid; grid-template-columns: repeat(2, var(--mutil-big));
+  justify-items: center; align-items: center; gap: var(--mutil-gap); pointer-events: none;
 }
+/* Horn sits directly below the camera button (left column of the right-hand cluster). */
+.mctl-topright .mctl-horn { grid-column: 1; grid-row: 2; }
 .mutil {
   width: var(--mutil-size); height: var(--mutil-size); padding: 0;
   border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.36);

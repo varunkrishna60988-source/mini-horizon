@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FUEL_PRICE } from '../core/constants.js';
 import { STATIONS, stationPadY } from '../game/terrain.js';
-import { concretePBR } from './textures.js';
+import { concretePBR, capAnisotropy } from './textures.js';
 import { applyAnimeShading } from './animeToon.js';
 import { mergeColoured, localToWorld, signMesh, mergeStaticMeshes } from './utils.js';
 
@@ -32,7 +32,7 @@ function cv(w, h) {
 function tex(c) {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
+  capAnisotropy(t, 8);
   return t;
 }
 const money = (v) => `\u20b9${v.toFixed(2)}`;
@@ -135,7 +135,7 @@ function plainAsphalt() {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 8;
+  capAnisotropy(t, 8);
   return t;
 }
 

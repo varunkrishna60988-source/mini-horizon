@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { plateTexture, heightFieldToNormalTexture } from '../world/textures.js';
+import { plateTexture, heightFieldToNormalTexture, capAnisotropy } from '../world/textures.js';
 import { mergeColoured, mergeStaticMeshes } from '../world/utils.js';
 import { DIM, params, topY, flankX, endZ, buildBody, buildGlass } from './carShape.js';
 import { nearestRoad, pointAtS, wrapS } from './route.js';
@@ -27,7 +27,7 @@ function canvas(w, h) {
 function tex(c, repeat = false) {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
+  capAnisotropy(t, 8);
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 }

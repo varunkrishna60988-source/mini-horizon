@@ -89,6 +89,8 @@ export class WeatherSystem {
     this.nextState = { ...WEATHER_STATES.clear };
     this.autoVersion = 0; // increments at each automatic condition change
     this.rainDensity = 1; // preset rain scale (Low = 0.45)
+    this.mobile = false; // mobile presets integrate the rain streaks at ~30 Hz
+    this._rainAccum = 0;
 
     this.time = 7; // clock in hours 0..24: the world starts at 07:00, a bright morning
     this.daySpeed = HOURS_PER_SECOND; // 0.04 h/s -> 24 h per 10 min (5 min day + 5 min night)
@@ -190,6 +192,14 @@ export class WeatherSystem {
   _updateRain(dt, amount) {
     const p = this.rainParticles;
     if (!p) return;
+    if (this.mobile) {
+      // Phones update the CPU rain streak field at 30 Hz (still drawn every frame): half the
+      // buffer writes and only the per-drop opacity/visibility work is skipped between ticks.
+      this._rainAccum += dt;
+      if (this._rainAccum < 1 / 30) return;
+      dt = this._rainAccum;
+      this._rainAccum = 0;
+    }
     const a = c01(amount);
     const target = a > 0.015
       ? Math.max(1, Math.min(MAX_RAIN_DROPS, Math.round(MAX_RAIN_DROPS * this.rainDensity * Math.pow(a, 0.85))))
@@ -418,10 +428,12 @@ export class WeatherSystem {
   /** Seconds of active gameplay until the next automatic weather change. */
   get autoRemaining() { return this.clock.remaining; }
 
-  /** Apply the active graphics preset; Low uses a thinner rain field. */
+  /** Apply the active graphics preset; Low uses a thinner rain field, mobile also throttles CPU rain. */
   setQuality(profile) {
     const d = profile && Number.isFinite(profile.rainDensity) ? profile.rainDensity : 1;
     this.rainDensity = Math.max(0.2, Math.min(1, d));
+    this.mobile = !!(profile && profile.mobile);
+    this._rainAccum = 0;
   }
 
   /** Clock speed in game hours per real second (default 24 h / 10 min = 0.04). */

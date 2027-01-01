@@ -70,8 +70,9 @@ fullscreen.
   844×390 phone — roughly 65% larger than the first mobile release) sit in the bottom corners:
   **← →** on the bottom-left for steering and **↑** (accelerate) / **↓** (brake, then reverse) on the
   bottom-right, with big bold arrows, generous spacing between the pairs, a clear pressed state and
-  safe-area edges. Pause and horn stay compact at the top centre; **camera** and **weather** are
-  larger buttons in the top-right corner just below the wallet. **Refuel** (hold) and **Tow** (tap)
+  safe-area edges. Pause stays compact at the top centre; **camera**, **weather** and **horn** are
+  larger buttons in the top-right corner just below the wallet — camera and weather side by side,
+  with the horn directly below the camera. **Refuel** (hold) and **Tow** (tap)
   appear only when they are relevant. The speed, fuel, gear, minimap, wallet and prompt lift or
   shrink around the buttons so nothing important is covered, and the pause / how-to-play / settings
   panels are compacted for short landscape screens.
@@ -167,15 +168,22 @@ low FPS is remembered and not re-entered automatically, so quality cannot oscill
 hand resets that memory. Paused frames, hidden tabs and long stalls are ignored.
 
 **Phones and tablets** use their own preset table (`MOBILE_GRAPHICS_PRESETS`), applied automatically in
-every mobile browser including Instagram and WhatsApp in-app browsers. Auto on mobile starts on **High**
-instead of guessing a blurry hardware tier, and the pixel-ratio cap is **3×** with a 2.6 M-pixel budget so
-DPR 2–3 phones render close to their native panel resolution. Rendering stays cheap (no MSAA, shadows,
-ambient occlusion or bloom passes) while detail stays high: 3-octave sky clouds, foliage LOD 80 / 190 /
-580 / 800 m, traffic to 260 m, streetlights to 270 m and full rain. The other mobile tiers are sharpened
-too (Low: 1.5× / 0.9 M px, Medium: 2× / 1.6 M px / 3 clouds, Ultra: 3× / 3.8 M px / 4 clouds). Mobile
-Auto keeps the same FPS governor but with a 0.80× minimum resolution scale and a floor of 1× CSS pixels,
-so a slow frame rate lowers detail without ever turning the picture blurry. Desktop keeps its original
-presets, pixel-ratio caps, 2× ceiling, 0.45 floor and 0.55 shelf untouched.
+every mobile browser including Instagram and WhatsApp in-app browsers. Auto on mobile starts on
+**Medium**, tuned for a clear picture at a steady 60 FPS: a **2×** pixel-ratio cap with a 1.4 M-pixel
+budget (a 844×390 phone still renders around 2× CSS pixels, so nothing looks blurry), 2-octave sky
+clouds, lighter foliage streaming (LOD 44 / 140 / 420 / 580 m, 1.0 ms build budget), traffic to 180 m,
+streetlights to 200 m and 65% rain density. Rendering stays cheap (no MSAA, shadows, ambient occlusion
+or bloom passes). The other mobile tiers remain selectable: Low (1.5× / 0.75 M px), and High / Ultra
+(3× / 2.4 M px / 3 clouds and 3× / 3.6 M px / 4 clouds) for powerful phones that want more detail.
+Mobile-only savings also include half-resolution procedural detail textures (asphalt, bark, rock,
+ground and foliage cards), a 2× anisotropy cap on road / material / city textures, a smaller city
+sign atlas, a 256 px windscreen droplet map, 30 Hz CPU rain-streak and pedestrian updates (still drawn
+every frame), a 15 Hz minimap blit and snappier touch steering / pedal easing. Mobile Auto keeps the
+same FPS governor but reacts in 0.4 s windows with a 0.75× minimum resolution scale and a floor of
+1× CSS pixels, so a slow frame rate lowers detail without ever turning the picture blurry. It never
+climbs above the Medium default from headroom alone, and returning to Auto from High resets to it.
+Desktop keeps its original presets, pixel-ratio caps, auto-detection, 2× ceiling, 0.45 floor and 0.55
+governor minimum untouched.
 
 ## What is in the world
 

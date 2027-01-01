@@ -178,11 +178,17 @@ export function createLivingCity(colliders) {
   let carCull = 260;
   let carCull2 = carCull * carCull;
   let carShadowDist2 = 72 * 72;
+  // Phones pose pedestrians at 30 Hz instead of 60 Hz (their instanced matrices are tiny on a
+  // small screen, so the halved CPU matrix work is invisible). Traffic stays per-frame.
+  let mobilePeds = false;
+  let pedAccum = 0;
   function setQuality(profile) {
     if (!profile) return;
     carCull = profile.carCull || 260;
     carCull2 = carCull * carCull;
     carShadowDist2 = Math.min(96, Math.max(48, carCull * 0.4)) ** 2;
+    mobilePeds = !!profile.mobile;
+    pedAccum = 0;
   }
 
   // City cars patrol the whole city street and respawn at its ends (out of sight behind the last
@@ -446,6 +452,12 @@ export function createLivingCity(colliders) {
     }
 
     // ---------------- pedestrians
+    if (mobilePeds) {
+      pedAccum += dt;
+      if (pedAccum < 1 / 30) return;
+      dt = pedAccum;
+      pedAccum = 0;
+    }
     const lim = CITY_S_END - 9;
     for (const ped of peds) {
       if (ped.mode === 'walk') {
