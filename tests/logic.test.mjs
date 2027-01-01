@@ -288,6 +288,22 @@ test('starts with 30 L / 50 L tank and ₹1000 wallet, ₹100 per litre', () => 
   assert.equal(s.wallet, 1000);
   assert.equal(C.FUEL_PRICE, 100);
 });
+test('fuel burns at 30% of the old driving and idle rates (70% slower)', () => {
+  const driving = G.newGameState();
+  assert.equal(G.consumeFuel(driving, 1000, 1, 0), false);
+  // Old full-throttle rate was 0.009 * (0.6 + 0.8) = 0.0126 L/m; new is 0.00378 L/m.
+  assert.ok(Math.abs((30 - driving.fuel) - 3.78) < 1e-9, `full throttle used ${30 - driving.fuel} L`);
+
+  const coasting = G.newGameState();
+  G.consumeFuel(coasting, 1000, 0, 0);
+  // Old coasting rate was 0.009 * 0.6 = 0.0054 L/m; new is 0.00162 L/m.
+  assert.ok(Math.abs((30 - coasting.fuel) - 1.62) < 1e-9, `coasting used ${30 - coasting.fuel} L`);
+
+  const idling = G.newGameState();
+  G.consumeFuel(idling, 0, 0, 1000);
+  // Old idle rate was 0.002 L/s; new is 0.0006 L/s.
+  assert.ok(Math.abs((30 - idling.fuel) - 0.6) < 1e-9, `idling used ${30 - idling.fuel} L`);
+});
 test('fuel burns with distance and runs out exactly at zero', () => {
   const s = G.newGameState();
   let dry = false;

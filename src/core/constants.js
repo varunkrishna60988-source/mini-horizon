@@ -25,10 +25,11 @@ export const DISTANCE_REWARD_STEP = 1000; // metres between distance milestones 
 export const DISTANCE_REWARD = 250; // rupees paid for every distance milestone reached
 
 // Fuel burn: litres per metre = BASE * (IDLE_FACTOR + THROTTLE_FACTOR * throttle)
-export const FUEL_PER_METRE = 0.009;
+// Driving and idle burn are 30% of the original rates (70% slower).
+export const FUEL_PER_METRE = 0.0027;
 export const FUEL_IDLE_FACTOR = 0.6;
 export const FUEL_THROTTLE_FACTOR = 0.8;
-export const FUEL_IDLE_PER_SECOND = 0.002; // litres/s with engine running at rest
+export const FUEL_IDLE_PER_SECOND = 0.0006; // litres/s with engine running at rest
 
 // ---- Storage keys ---------------------------------------------------------
 export const SAVE_KEY = 'miniHorizon.save.v2';
