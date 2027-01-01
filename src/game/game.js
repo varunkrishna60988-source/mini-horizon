@@ -102,6 +102,11 @@ export class Game {
     this._rewardFlash = 0; // seconds of wallet flash left after a discovery reward
     this.last = performance.now();
     this.accumulator = 0;
+    // Reusable per-step containers (avoid allocating at the 120 Hz physics rate)
+    this._control = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+    this._simEnv = { colliders: null, engineOn: true, wetness: 0 };
+    this._nearStation = { station: null, distance: 0 };
+    this._lastW = 0; this._lastH = 0; this._lastPR = 0;
 
     window.addEventListener('resize', () => this._resize());
     window.addEventListener('orientationchange', () => {
@@ -239,6 +244,11 @@ export class Game {
     if (!this.renderer) return;
     const { width: w, height: h } = this._stageSize();
     const pr = this._effectivePixelRatio();
+    // Several browser events can fire for one rotation/resize (window, visualViewport,
+    // orientation, fullscreen): only touch the renderer when the target surface really changed,
+    // otherwise each call reallocates the WebGL drawing buffer and stalls a frame.
+    if (w === this._lastW && h === this._lastH && Math.abs(pr - this._lastPR) < 1e-6) return;
+    this._lastW = w; this._lastH = h; this._lastPR = pr;
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
     if (this.camera) {
@@ -562,13 +572,16 @@ export class Game {
     const c0 = this.car;
     this.prev.x = c0.x; this.prev.y = c0.y; this.prev.z = c0.z; this.prev.heading = c0.heading;
 
-    const control = {
-      throttle: refuelling ? 0 : inp.throttle,
-      brake: refuelling ? 0 : inp.brake, // handbrake holds the car; braking at rest would select reverse
-      steer: refuelling ? 0 : inp.steer,
-      handbrake: refuelling ? true : inp.handbrake,
-    };
-    stepCar(this.car, control, dt, { colliders: this.world.colliders, engineOn: hasFuel, wetness: this.world.weather ? this.world.weather.wetness : 0 });
+    const control = this._control;
+    control.throttle = refuelling ? 0 : inp.throttle;
+    control.brake = refuelling ? 0 : inp.brake; // handbrake holds the car; braking at rest would select reverse
+    control.steer = refuelling ? 0 : inp.steer;
+    control.handbrake = refuelling ? true : inp.handbrake;
+    const env = this._simEnv;
+    env.colliders = this.world.colliders;
+    env.engineOn = hasFuel;
+    env.wetness = this.world.weather ? this.world.weather.wetness : 0;
+    stepCar(this.car, control, dt, env);
 
     const dry = consumeFuel(s, this.car.stepDistance, control.throttle, dt, hasFuel);
     s.odometer += this.car.stepDistance;
@@ -751,9 +764,9 @@ export class Game {
     }
 
     // ---- HUD ----
-    const near = nearestStation(car.x, car.z);
+    const near = nearestStation(car.x, car.z, this._nearStation);
     let stationText;
-    if (near.distance < 14 && stationInRange(car.x, car.z)) stationText = near.station.name;
+    if (near.distance < 14 && station) stationText = near.station.name;
     else stationText = `Nearest fuel · ${near.station.name} · ${Math.round(near.distance)} m`;
     if (this._rewardFlash > 0) this._rewardFlash = Math.max(0, this._rewardFlash - dt);
     this.hud.update({

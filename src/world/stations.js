@@ -173,7 +173,7 @@ function arrowGeo(len = 3.2) {
 }
 
 // ------------------------------------------------------------------ the builder
-export function createStations(colliders) {
+export function createStations(colliders, opts = {}) {
   const root = new THREE.Group();
   root.name = 'stations';
 
@@ -206,12 +206,29 @@ export function createStations(colliders) {
   const idleTex = tex(displayCanvas(0, 0, false));
   const arrow = arrowGeo();
   const live = new Map();
+  // Shared materials/geometries across all three stations: identical materials merge inside
+  // each station into a single draw call, and cut texture/material memory too.
+  const pylonBackMat = new THREE.MeshStandardMaterial({ color: '#cfcdc6', roughness: 0.6 });
+  const poleMat = new THREE.MeshStandardMaterial({ color: '#5b6167' });
+  const noSmokingMat = new THREE.MeshBasicMaterial({ map: noSmokingTexture() });
+  const shopSignMat = new THREE.MeshBasicMaterial({ map: shopSignTex(), color: '#f0f0f0' });
+  const priceFaceMat = new THREE.MeshBasicMaterial({ map: pylonTexture('', 'price'), color: '#f2f2f2' });
+  const headerFaceGeo = new THREE.PlaneGeometry(2.8, 1.75);
+  const priceFaceGeo = new THREE.PlaneGeometry(2.4, 2.4);
+  const headerBackGeo = new THREE.BoxGeometry(2.9, 1.85, 0.36);
+  const priceBackGeo = new THREE.BoxGeometry(2.5, 2.5, 0.36);
+  const poleGeo = new THREE.CylinderGeometry(0.04, 0.04, 2.4, 8);
+  const stationGroups = [];
+  const cullRange = opts.mobile ? 850 : 1500;
+  const cullRange2 = cullRange * cullRange;
 
   for (const st of STATIONS) {
     const outer = new THREE.Group();
     outer.position.set(st.x, st.y, st.z);
     outer.rotation.y = st.heading;
     root.add(outer);
+    stationGroups.push(outer);
+    const displayMat = new THREE.MeshBasicMaterial({ map: idleTex, color: '#e8e8e8' });
     const slope = (stationPadY(st, 10) - stationPadY(st, -10)) / 20;
     const g = new THREE.Group();
     g.rotation.x = -Math.atan(slope);
@@ -290,24 +307,22 @@ export function createStations(colliders) {
       ledGeo.push(new THREE.BoxGeometry(0.05, 0.05, CLEN).translate(CX + s * (CWID / 2 - 0.05), ROOF_Y - 0.8, 0));
     }
     g.add(new THREE.Mesh(mergeGeoms(ledGeo), mats.led));
-    // station name on the fascia (both long sides and both ends)
-    const nameTex = nameTexture(st.name);
-    const nameMat = new THREE.MeshBasicMaterial({ map: nameTex, color: '#f2f2f2' });
-    const nameEnd = nameTexture(st.name, 1024, 160);
-    const endMat = new THREE.MeshBasicMaterial({ map: nameEnd, color: '#f2f2f2' });
+    // station name on the fascia (both long sides and both ends) — one texture + material
+    const nameMat = new THREE.MeshBasicMaterial({ map: nameTexture(st.name), color: '#f2f2f2' });
     const nameW = 9, nameH = nameW * 160 / 1024;
+    const nameGeo = new THREE.PlaneGeometry(nameW, nameH);
     for (const s of [-1, 1]) {
-      const sideSign = new THREE.Mesh(new THREE.PlaneGeometry(nameW, nameH), nameMat);
-      sideSign.position.set(CX + s * (CWID / 2 + 0.2), ROOF_Y - 0.15, -s * 0);
+      const sideSign = new THREE.Mesh(nameGeo, nameMat);
+      sideSign.position.set(CX + s * (CWID / 2 + 0.2), ROOF_Y - 0.15, 0);
       sideSign.rotation.y = s > 0 ? Math.PI / 2 : -Math.PI / 2;
       g.add(sideSign);
-      const endSign = new THREE.Mesh(new THREE.PlaneGeometry(nameW, nameH), endMat);
+      const endSign = new THREE.Mesh(nameGeo, nameMat);
       endSign.position.set(CX, ROOF_Y - 0.15, s * (CLEN / 2 + 0.2));
       endSign.rotation.y = s > 0 ? 0 : Math.PI;
       g.add(endSign);
     }
     // no smoking sign on a column
-    const ns = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.63), new THREE.MeshBasicMaterial({ map: noSmokingTexture() }));
+    const ns = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.63), noSmokingMat);
     ns.position.set(ISLAND_X - 0.38, 2.1, 11); ns.rotation.y = -Math.PI / 2; g.add(ns);
 
     // ---- pump island and dispensers
@@ -321,7 +336,7 @@ export function createStations(colliders) {
     solidBox(ISLAND_X, 0, 1.0, 10.8);
 
     const hoses = [];
-    const displays = []; // {lz, mesh(-x face)}
+    const dispGeo = new THREE.PlaneGeometry(0.6, 0.35);
     for (const lz of PUMP_LZ) {
       const py = 0.2;
       cp.push(box(0.62, 0.12, 0.98, '#6f7378', ISLAND_X, py + 0.06, lz)); // plinth
@@ -334,14 +349,10 @@ export function createStations(colliders) {
         const fx = ISLAND_X + s * 0.265;
         // display bezel and glass
         cp.push(box(0.03, 0.4, 0.66, '#14171a', fx, py + 1.45, lz));
-        const disp = new THREE.Mesh(
-          new THREE.PlaneGeometry(0.6, 0.35),
-          new THREE.MeshBasicMaterial({ map: idleTex, color: '#e8e8e8' })
-        );
+        const disp = new THREE.Mesh(dispGeo, displayMat);
         disp.position.set(ISLAND_X + s * 0.285, py + 1.45, lz);
         disp.rotation.y = s > 0 ? Math.PI / 2 : -Math.PI / 2;
         g.add(disp);
-        if (s < 0) displays.push({ lz, mesh: disp });
         // card slot + keypad
         cp.push(box(0.025, 0.14, 0.18, '#40464c', fx, py + 1.12, lz - 0.2));
         cp.push(box(0.025, 0.05, 0.22, '#7ccf7c', fx, py + 1.2, lz + 0.18));
@@ -423,7 +434,7 @@ export function createStations(colliders) {
     for (const lz of [-5.2, 0.0, 5.2]) ip.push(box(8.0, 0.05, 1.2, '#fff6dc', sx, 3.4, lz));
     const interior = new THREE.Mesh(mergeColoured(ip), mats.interior);
     g.add(interior);
-    const shopSign = new THREE.Mesh(new THREE.PlaneGeometry(6.6, 0.8), new THREE.MeshBasicMaterial({ map: shopSignTex(), color: '#f0f0f0' }));
+    const shopSign = new THREE.Mesh(new THREE.PlaneGeometry(6.6, 0.8), shopSignMat);
     shopSign.rotation.y = -Math.PI / 2; shopSign.position.set(FX - 0.3, H - 0.45, 0); g.add(shopSign);
     solidBox(sx, 0, hx + 0.3, hz + 0.1);
 
@@ -435,20 +446,19 @@ export function createStations(colliders) {
       pyl.push(box(0.8, 0.5, 0.8, '#8f9195', px, 0.25, pz));
       const mesh = new THREE.Mesh(mergeColoured(pyl), mats.paint);
       mesh.castShadow = true; g.add(mesh);
-      const faceMat = (kind) => new THREE.MeshBasicMaterial({ map: pylonTexture(st.name, kind), color: '#f2f2f2' });
-      const hdr = faceMat('header'), prc = faceMat('price');
-      const mk = (w, h, y, m) => {
+      const hdrMat = new THREE.MeshBasicMaterial({ map: pylonTexture(st.name, 'header'), color: '#f2f2f2' });
+      const mk = (y, m, faceGeo, backGeo) => {
         for (const s of [-1, 1]) {
-          const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
+          const p = new THREE.Mesh(faceGeo, m);
           p.position.set(px, y, pz + s * 0.2);
           p.rotation.y = s > 0 ? 0 : Math.PI;
           g.add(p);
         }
-        const back = new THREE.Mesh(new THREE.BoxGeometry(w + 0.1, h + 0.1, 0.36), new THREE.MeshStandardMaterial({ color: '#cfcdc6', roughness: 0.6 }));
+        const back = new THREE.Mesh(backGeo, pylonBackMat);
         back.position.set(px, y, pz); g.add(back);
       };
-      mk(2.8, 1.75, 9.0, hdr);
-      mk(2.4, 2.4, 6.55, prc);
+      mk(9.0, hdrMat, headerFaceGeo, headerBackGeo);
+      mk(6.55, priceFaceMat, priceFaceGeo, priceBackGeo);
       solidCircle(px, pz, 0.6);
     }
 
@@ -456,7 +466,7 @@ export function createStations(colliders) {
     for (const [lz, text] of [[31, 'ENTRY'], [-31, 'EXIT']]) {
       const sgn = signMesh([{ text, size: 100 }], 1.8, 0.7, { bg: '#1f7a4c', fg: '#ffffff', accent: '#ffffff' });
       sgn.position.set(-12.6, 2.4, lz);
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.4, 8), new THREE.MeshStandardMaterial({ color: '#5b6167' }));
+      const pole = new THREE.Mesh(poleGeo, poleMat);
       pole.position.set(-12.6, 1.2, lz);
       g.add(sgn, pole);
       solidCircle(-12.6, lz, 0.2);
@@ -488,7 +498,7 @@ export function createStations(colliders) {
     // ---- live pump display (litres / amount while refuelling)
     const [lc, lg] = cv(256, 150);
     const liveTex = tex(lc);
-    live.set(st.id, { st, displays, liveTex, lg, lc, active: null, last: '' });
+    live.set(st.id, { st, displayMat, liveTex, lg, lc, active: false, last: '' });
   }
 
   function mergeGeoms(list) {
@@ -498,25 +508,29 @@ export function createStations(colliders) {
 
   const api = {
     group: root,
+    /** Distance-cull whole forecourts that are far outside useful detail range. */
+    update(cameraOrPos) {
+      if (!cameraOrPos) return;
+      const cp = cameraOrPos.position || cameraOrPos;
+      const cx = cp.x || 0, cz = cp.z || 0;
+      for (const outer of stationGroups) {
+        const dx = outer.position.x - cx, dz = outer.position.z - cz;
+        outer.visible = dx * dx + dz * dz <= cullRange2;
+      }
+    },
     /** state = { litres, amount, x, z } while pumping; null restores the idle price display. */
     setLive(id, state) {
       const L = live.get(id);
       if (!L) return;
       if (!state) {
-        if (L.active) { L.active.mesh.material.map = idleTex; L.active.mesh.material.needsUpdate = true; L.active = null; L.last = ''; }
+        if (L.active) { L.displayMat.map = idleTex; L.displayMat.needsUpdate = true; L.active = false; L.last = ''; }
         return;
       }
       const w = state;
-      const c = Math.cos(L.st.heading), s = Math.sin(L.st.heading);
-      const dx = w.x - L.st.x, dz = w.z - L.st.z;
-      const lz = dx * s + dz * c;
-      let best = L.displays[0];
-      for (const d of L.displays) if (Math.abs(d.lz - lz) < Math.abs(best.lz - lz)) best = d;
-      if (L.active !== best) {
-        if (L.active) L.active.mesh.material.map = idleTex;
-        L.active = best;
-        best.mesh.material.map = L.liveTex;
-        best.mesh.material.needsUpdate = true;
+      if (!L.active) {
+        L.active = true;
+        L.displayMat.map = L.liveTex;
+        L.displayMat.needsUpdate = true;
         L.last = '';
       }
       const key = `${w.litres.toFixed(2)}|${w.amount.toFixed(2)}`;

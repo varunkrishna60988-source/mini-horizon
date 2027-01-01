@@ -74,17 +74,39 @@ export function rightVec(h) {
  * input: { throttle 0..1, brake 0..1, steer -1..1 (+ = left), handbrake bool }
  * env:   { colliders: ColliderGrid | null, engineOn: bool }
  */
+// Module-level scratch state: stepCar runs synchronously and non-reentrantly, so reusing
+// these per-call objects removes hundreds of short-lived allocations per second (GC pauses
+// on phones) without changing any maths.
+const SCRATCH_CONTACT = { onRoad: false, lateral: 0, s: 0, bridge: false };
+const SCRATCH_GRAD = { x: 0, z: 0 };
+let _collideCar = null;
+let _collideImpact = 0;
+function _onCollide(nx, nz, pen) {
+  const car = _collideCar;
+  car.x += nx * pen;
+  car.z += nz * pen;
+  const vn = car.vx * nx + car.vz * nz;
+  if (vn < 0) {
+    if (-vn > _collideImpact) _collideImpact = -vn;
+    car.vx -= nx * vn * 1.25;
+    car.vz -= nz * vn * 1.25;
+    car.vx *= 0.97;
+    car.vz *= 0.97;
+  }
+}
+
 export function stepCar(car, input, dt, env = {}) {
   dt = Math.min(dt, 1 / 20);
   const engineOn = env.engineOn !== false;
-  const f = forwardVec(car.heading);
-  const r = rightVec(car.heading);
+  const ch = Math.cos(car.heading), sh = Math.sin(car.heading);
+  const fx = -sh, fz = -ch;
+  const rx = ch, rz = -sh;
 
-  let vF = car.vx * f.x + car.vz * f.z;
-  let vR = car.vx * r.x + car.vz * r.z;
+  let vF = car.vx * fx + car.vz * fz;
+  let vR = car.vx * rx + car.vz * rz;
   const prevVF = vF;
 
-  const contact = roadContact(car.x, car.z);
+  const contact = roadContact(car.x, car.z, SCRATCH_CONTACT);
   car.onRoad = contact.onRoad;
   car.bridge = contact.bridge;
   car.roadS = contact.s;
@@ -133,8 +155,8 @@ export function stepCar(car, input, dt, env = {}) {
   vF += accel * dt;
 
   // world-space velocity before the car turns
-  const wvx = f.x * vF + r.x * vR;
-  const wvz = f.z * vF + r.z * vR;
+  const wvx = fx * vF + rx * vR;
+  const wvz = fz * vF + rz * vR;
 
   // ---- steering (speed sensitive, smoothed) ----
   const speedFactor = clamp(Math.abs(vF) / 32, 0, 1);
@@ -149,21 +171,22 @@ export function stepCar(car, input, dt, env = {}) {
   car.heading += yawRate * dt;
 
   // ---- lateral grip: the tyres bleed sideways slip in the new car frame ----
-  const f2 = forwardVec(car.heading);
-  const r2 = rightVec(car.heading);
-  vF = wvx * f2.x + wvz * f2.z;
-  vR = wvx * r2.x + wvz * r2.z;
+  const ch2 = Math.cos(car.heading), sh2 = Math.sin(car.heading);
+  const f2x = -sh2, f2z = -ch2;
+  const r2x = ch2, r2z = -sh2;
+  vF = wvx * f2x + wvz * f2z;
+  vR = wvx * r2x + wvz * r2z;
   let grip = surface ? CAR.gripNormal : CAR.gripOffRoad;
   // wet road reduces grip (weather system sets env.wetness 0..1)
   const wetness = env.wetness || 0;
   grip *= (1 - wetness * 0.45);
   if (handbrake && Math.abs(vF) > 2) grip = CAR.gripHandbrake;
   vR *= Math.exp(-grip * dt);
-  car.vx = f2.x * vF + r2.x * vR;
-  car.vz = f2.z * vF + r2.z * vR;
+  car.vx = f2x * vF + r2x * vR;
+  car.vz = f2z * vF + r2z * vR;
 
   // ---- slope: gentle pull downhill (grades are capped at ~8.5% on the road) ----
-  const g = groundGradient(car.x, car.z);
+  const g = groundGradient(car.x, car.z, SCRATCH_GRAD);
   car.vx -= g.x * 6.5 * dt;
   car.vz -= g.z * 6.5 * dt;
 
@@ -176,24 +199,17 @@ export function stepCar(car, input, dt, env = {}) {
   // ---- collisions ----
   car.impact = 0;
   if (env.colliders) {
+    _collideCar = car;
+    _collideImpact = 0;
     for (let pass = 0; pass < 2; pass++) {
-      for (const s of [1, -1]) {
-        const cx = car.x + f2.x * CAR.circleOffset * s;
-        const cz = car.z + f2.z * CAR.circleOffset * s;
-        env.colliders.collideCircle(cx, cz, CAR.bodyRadius, (nx, nz, pen) => {
-          car.x += nx * pen;
-          car.z += nz * pen;
-          const vn = car.vx * nx + car.vz * nz;
-          if (vn < 0) {
-            car.impact = Math.max(car.impact, -vn);
-            car.vx -= nx * vn * 1.25;
-            car.vz -= nz * vn * 1.25;
-            car.vx *= 0.97;
-            car.vz *= 0.97;
-          }
-        });
+      for (let side = 1; side >= -1; side -= 2) {
+        const cx = car.x + f2x * CAR.circleOffset * side;
+        const cz = car.z + f2z * CAR.circleOffset * side;
+        env.colliders.collideCircle(cx, cz, CAR.bodyRadius, _onCollide);
       }
     }
+    car.impact = _collideImpact;
+    _collideCar = null;
   }
 
   // ---- world edges (soft invisible walls) ----
@@ -207,10 +223,9 @@ export function stepCar(car, input, dt, env = {}) {
   const moved = Math.hypot(car.x - ox, car.z - oz);
   car.stepDistance = moved;
   car.odometer += moved;
-  const nf = forwardVec(car.heading);
-  const nr = rightVec(car.heading);
-  car.forwardSpeed = car.vx * nf.x + car.vz * nf.z;
-  car.lateralSpeed = car.vx * nr.x + car.vz * nr.z;
+  const ch3 = Math.cos(car.heading), sh3 = Math.sin(car.heading);
+  car.forwardSpeed = car.vx * -sh3 + car.vz * -ch3;
+  car.lateralSpeed = car.vx * ch3 + car.vz * -sh3;
   car.speed = Math.hypot(car.vx, car.vz);
   const aLong = (car.forwardSpeed - prevVF) / dt;
   const aLat = car.yawRate * car.forwardSpeed;
@@ -225,10 +240,14 @@ export function stepCar(car, input, dt, env = {}) {
 
   // ---- suspension: ride height, pitch and roll are damped springs towards the
   //      plane through the four contact patches ----
-  const hf = sampleHeight(car, 1.35, 0);
-  const hr = sampleHeight(car, -1.35, 0);
-  const hl = sampleHeight(car, 0, -0.8);
-  const hrr = sampleHeight(car, 0, 0.8);
+  // contact patch coordinates along the car's forward / right axes (no per-call vectors)
+  const hx = -sh3, hz = -ch3; // forward
+  const rx3 = ch3, rz3 = -sh3; // right
+  const bx0 = car.x, bz0 = car.z;
+  const hf = groundHeight(bx0 + hx * 1.35, bz0 + hz * 1.35);
+  const hr = groundHeight(bx0 - hx * 1.35, bz0 - hz * 1.35);
+  const hl = groundHeight(bx0 + rx3 * -0.8, bz0 + rz3 * -0.8);
+  const hrr = groundHeight(bx0 + rx3 * 0.8, bz0 + rz3 * 0.8);
   const targetY = (hf + hr + hl + hrr) / 4;
   const targetPitch = Math.atan2(hr - hf, 2.7);
   const targetRoll = Math.atan2(hl - hrr, 1.6);
@@ -241,10 +260,4 @@ export function stepCar(car, input, dt, env = {}) {
   car.roll += car.rollVel * dt;
   if (car.y < targetY - 0.12) { car.y = targetY - 0.12; car.vy = Math.max(0, car.vy); } // never sink into the road
   return car;
-}
-
-function sampleHeight(car, along, side) {
-  const f = forwardVec(car.heading);
-  const r = rightVec(car.heading);
-  return groundHeight(car.x + f.x * along + r.x * side, car.z + f.z * along + r.z * side);
 }

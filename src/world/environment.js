@@ -175,15 +175,26 @@ export function createEnvironment(scene, renderer) {
       //   uOctaves == 3  warped fbm without the fine detail layer
       //   uOctaves >= 4  full two-scale field with sun-side lighting
       float cloudField(vec2 uv, vec2 drift) {
-        if (uOctaves <= 2) return fbm(uv * 0.86 + drift + vec2(4.2, -1.8));
-        vec2 w = vec2(
-          fbm(uv * 0.55 + drift * 0.55 + vec2(1.3, 7.1)),
-          fbm(uv * 0.62 - drift * 0.35 + vec2(8.3, 2.6))
-        ) - 0.5;
-        float base = fbm(uv * 0.86 + w * 0.62 + drift + vec2(4.2, -1.8));
-        if (uOctaves < 4) return base;
-        float detail = fbm(uv * 2.35 + w * 1.15 + drift * 1.5 + vec2(2.7, 5.1));
-        return base * 0.74 + detail * 0.26;
+        // Single exit path with every temporary pre-initialised: some ANGLE/D3D shader
+        // translators warn about the early-return form ("potentially uninitialized variable").
+        float result = 0.0;
+        if (uOctaves <= 2) {
+          result = fbm(uv * 0.86 + drift + vec2(4.2, -1.8));
+        } else {
+          vec2 w = vec2(
+            fbm(uv * 0.55 + drift * 0.55 + vec2(1.3, 7.1)),
+            fbm(uv * 0.62 - drift * 0.35 + vec2(8.3, 2.6))
+          ) - 0.5;
+          float base = fbm(uv * 0.86 + w * 0.62 + drift + vec2(4.2, -1.8));
+          float detail = 0.0;
+          if (uOctaves >= 4) {
+            detail = fbm(uv * 2.35 + w * 1.15 + drift * 1.5 + vec2(2.7, 5.1));
+            result = base * 0.74 + detail * 0.26;
+          } else {
+            result = base;
+          }
+        }
+        return result;
       }
 
       void main() {

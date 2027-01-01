@@ -137,9 +137,10 @@ export function lakeBasin(x, z) {
 
 /** Natural ground before the road is cut into it. d = distance to the road. */
 export function natural(x, z, d = 400, withGorge = true) {
-  let h = baseElevation(z);
-  h += (fbm(x * 0.0045 + 7.3, z * 0.0045 - 2.1, 4) * 2 - 1) * hillAmplitude(z);
   const w = zoneWeights(z);
+  const amp = w.city * 2.2 + w.country * 15 + w.mountain * 24 + w.plains * 8;
+  let h = baseElevation(z);
+  h += (fbm(x * 0.0045 + 7.3, z * 0.0045 - 2.1, 4) * 2 - 1) * amp;
   h += (fbm(x * 0.03, z * 0.03, 3) - 0.5) * 2 * (0.6 + w.mountain * 2.2 + w.country * 1.2);
 
   // lake basin - a shallow depression at the east side of the road
@@ -311,16 +312,26 @@ function worldToStation(st, x, z) {
   return { lx: dx * c - dz * sn, lz: dx * sn + dz * c };
 }
 
-export function nearestStation(x, z) {
-  let best = null, bestD = Infinity;
-  for (const s of STATIONS) {
-    const d = Math.hypot(s.x - x, s.z - z);
-    if (d < bestD) { bestD = d; best = s; }
+export function nearestStation(x, z, out = null) {
+  let best = null, bestD2 = Infinity;
+  for (let i = 0; i < STATIONS.length; i++) {
+    const s = STATIONS[i];
+    const dx = s.x - x, dz = s.z - z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bestD2) { bestD2 = d2; best = s; }
   }
-  return { station: best, distance: bestD };
+  const res = out || {};
+  res.station = best;
+  res.distance = Math.sqrt(bestD2);
+  return res;
 }
+const STATION_RADIUS2 = STATION_RADIUS * STATION_RADIUS;
 export function stationInRange(x, z) {
-  for (const s of STATIONS) if (Math.hypot(s.x - x, s.z - z) <= STATION_RADIUS) return s;
+  for (let i = 0; i < STATIONS.length; i++) {
+    const s = STATIONS[i];
+    const dx = s.x - x, dz = s.z - z;
+    if (dx * dx + dz * dz <= STATION_RADIUS2) return s;
+  }
   return null;
 }
 
@@ -330,18 +341,23 @@ export function stationPadY(st, lz) {
 }
 
 function padBlend(x, z, h) {
-  for (const st of STATIONS) {
+  let hit = null, hitChecked = false;
+  for (let si = 0; si < STATIONS.length; si++) {
+    const st = STATIONS[si];
     const dx = x - st.x, dz = z - st.z;
     if (dx * dx + dz * dz > 120 * 120) continue;
-    const { lx, lz } = worldToStation(st, x, z);
+    const c = Math.cos(st.heading), sn = Math.sin(st.heading);
+    const lx = dx * c - dz * sn;
+    const lz = dx * sn + dz * c;
     // rounded-box distance to the forecourt
     const qx = Math.max(0, Math.abs(lx - STATION_PAD.cx) - 26);
     const qz = Math.max(0, Math.abs(lz) - 32);
-    const q = Math.hypot(qx, qz);
+    const q = Math.sqrt(qx * qx + qz * qz);
     let k = 1 - smoothstep(0, STATION_PAD.blend, q);
+    if (k <= 0) continue;
     // Never let the forecourt blend lift or dent the asphalt itself: fade it
     // out across the road edge so the carriageway keeps its own exact profile.
-    const hit = nearestRoad(x, z, 40, true);
+    if (!hitChecked) { hitChecked = true; hit = nearestRoad(x, z, 40, true); }
     if (hit) k *= smoothstep(6.5, 12, Math.abs(hit.lateral));
     if (k > 0) h = lerp(h, stationPadY(st, lz), k);
   }
@@ -390,18 +406,19 @@ const APRON_END = 30;
 const BRIDGE_FADE_START = 16;
 const BRIDGE_FADE_END = 48;
 
-export function terrainHeight(x, z, visual = false) {
+export function terrainHeight(x, z, visual = false, knownHit = null) {
   // Nearest road of any kind: tells us whether the point is beside an ordinary road,
-  // under a bridge deck, or out in open country.
-  const a = nearestRoad(x, z, 340, false);
+  // under a bridge deck, or out in open country. `knownHit` lets callers (groundHeight)
+  // pass a hit they already obtained for the same point, avoiding a second grid scan.
+  const a = knownHit || nearestRoad(x, z, 340, false);
   const hasAll = !!a;
-  let allI = 0, allT = 0, allD = 340, allS = 0, allBridge = false;
-  if (hasAll) { allI = a.i; allT = a.t; allD = a.d; allS = a.s; allBridge = a.bridge; }
+  let allI = 0, allT = 0, allD = 340, allS = 0, allBridge = false, allLat = 0;
+  if (hasAll) { allI = a.i; allT = a.t; allD = a.d; allS = a.s; allBridge = a.bridge; allLat = a.lateral; }
 
   // Nearest non-bridge stretch of road (same point when the nearest feature is not a deck).
   let hasNb = false, nbI = 0, nbT = 0, nbD = 340, nbLat = 0;
   if (hasAll && !allBridge) {
-    hasNb = true; nbI = allI; nbT = allT; nbD = allD; nbLat = a.lateral;
+    hasNb = true; nbI = allI; nbT = allT; nbD = allD; nbLat = allLat;
   } else if (allBridge) {
     const b = nearestRoad(x, z, 340, true);
     if (b) { hasNb = true; nbI = b.i; nbT = b.t; nbD = b.d; nbLat = b.lateral; }
@@ -462,15 +479,17 @@ export function terrainHeight(x, z, visual = false) {
 export function groundHeight(x, z) {
   const hit = nearestRoad(x, z, 40, false);
   if (hit && Math.abs(hit.lateral) < ROAD_HALF_WIDTH + 1.4) return roadYAt(hit.i, hit.t);
-  return terrainHeight(x, z);
+  // When a hit within 40 m exists it is also the global nearest road, so terrainHeight
+  // can reuse it instead of rescanning the grid with a 340 m radius.
+  return terrainHeight(x, z, false, hit || null);
 }
 
-export function groundGradient(x, z) {
+export function groundGradient(x, z, out = null) {
   const e = 1.4;
-  return {
-    x: (groundHeight(x + e, z) - groundHeight(x - e, z)) / (2 * e),
-    z: (groundHeight(x, z + e) - groundHeight(x, z - e)) / (2 * e),
-  };
+  const g = out || {};
+  g.x = (groundHeight(x + e, z) - groundHeight(x - e, z)) / (2 * e);
+  g.z = (groundHeight(x, z + e) - groundHeight(x, z - e)) / (2 * e);
+  return g;
 }
 
 export function terrainSlope(x, z) {
@@ -481,15 +500,18 @@ export function terrainSlope(x, z) {
 }
 
 /** Road query for physics: lateral offset and whether the car is on the asphalt. */
-export function roadContact(x, z) {
+export function roadContact(x, z, out = null) {
   const hit = nearestRoad(x, z, 60, false);
-  if (!hit) return { onRoad: false, lateral: 99, s: 0, bridge: false };
-  return {
-    onRoad: Math.abs(hit.lateral) < ROAD_HALF_WIDTH + 1.0,
-    lateral: hit.lateral,
-    s: hit.s,
-    bridge: hit.bridge,
-  };
+  const c = out || {};
+  if (!hit) {
+    c.onRoad = false; c.lateral = 99; c.s = 0; c.bridge = false;
+    return c;
+  }
+  c.onRoad = Math.abs(hit.lateral) < ROAD_HALF_WIDTH + 1.0;
+  c.lateral = hit.lateral;
+  c.s = hit.s;
+  c.bridge = hit.bridge;
+  return c;
 }
 
 // ---- world bounds, start, progress -----------------------------------------------

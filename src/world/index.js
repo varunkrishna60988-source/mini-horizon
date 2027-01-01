@@ -23,11 +23,11 @@ export function buildWorld(scene, renderer, opts = {}) {
   const world = new THREE.Group();
   world.name = 'world';
 
-  const terrain = createTerrain();
+  const terrain = createTerrain({ mobile });
   world.add(terrain.group);
   const road = createRoad(colliders);
   world.add(road.root);
-  const stations = createStations(colliders);
+  const stations = createStations(colliders, { mobile });
   world.add(stations.group);
   const city = createCity(colliders, { mobile });
   world.add(city.group);
@@ -59,6 +59,8 @@ export function buildWorld(scene, renderer, opts = {}) {
     update(camera, budgetMs = 3, dt = 0, focus = null) {
       if (dt > 0) living.update(dt, camera, focus);
       road.cull(camera);
+      stations.update(camera);
+      city.update(camera);
       vegetation.update(camera, budgetMs);
     },
     /** Apply a graphics preset (src/core/graphics.js) to every streamed/culled subsystem. */

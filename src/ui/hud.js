@@ -46,8 +46,11 @@ export class Hud {
       e.station.classList.toggle('near', v.stationNear);
     }
 
-    const wallet = '₹' + Math.round(v.wallet).toLocaleString('en-IN');
-    if (this.cache.wallet !== wallet) {
+    // Locale formatting is relatively costly; only rebuild the string when the rupee value changes.
+    const walletNum = Math.round(v.wallet);
+    if (this.cache.walletNum !== walletNum) {
+      this.cache.walletNum = walletNum;
+      const wallet = '₹' + walletNum.toLocaleString('en-IN');
       if (this.cache.wallet !== undefined && v.flashWallet) {
         e.walletBox.classList.remove('flash');
         void e.walletBox.offsetWidth; // restart the animation

@@ -414,11 +414,12 @@ export function createCarModel() {
   }
 
   const plane = (w, h, map, mat = null) => new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat || new THREE.MeshStandardMaterial({ map, roughness: 0.45, metalness: 0.05 }));
-  // number plates (fictional registration)
+  // number plates (fictional registration) — one shared material so both merge into one draw
   const plateTex = plateTexture('MH 01 P911');
-  const fp = plane(0.46, 0.105, plateTex);
+  const plateMat = new THREE.MeshStandardMaterial({ map: plateTex, roughness: 0.45, metalness: 0.05 });
+  const fp = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.105), plateMat);
   fp.position.set(0, 0.39, frontZ - 0.004); fp.rotation.y = Math.PI; inner.add(fp);
-  const rp = plane(0.48, 0.11, plateTex);
+  const rp = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.11), plateMat);
   rp.position.set(0, 0.49, rearZ + 0.004); inner.add(rp);
 
   // Front crest badge seated flush on the sloped hood
@@ -436,10 +437,11 @@ export function createCarModel() {
   splitter.position.set(0, 0.195, frontZ + 0.12);
   const centerIntake = plane(0.56, 0.13, null, new THREE.MeshStandardMaterial({ map: grilleTexture('mesh'), roughness: 0.48, metalness: 0.35 }));
   centerIntake.position.set(0, 0.28, frontZ + 0.002); centerIntake.rotation.y = Math.PI; inner.add(centerIntake);
+  const slatMat = new THREE.MeshStandardMaterial({ map: grilleTexture('slats'), roughness: 0.48, metalness: 0.35 });
   for (const s of [-1, 1]) {
     const ix = 0.44, iy = 0.32;
     const iz = endZ(ix, iy, -1);
-    const inl = plane(0.28, 0.13, null, new THREE.MeshStandardMaterial({ map: grilleTexture('slats'), roughness: 0.48, metalness: 0.35 }));
+    const inl = plane(0.28, 0.13, null, slatMat);
     inl.position.set(s * ix, iy, iz - 0.002); inl.rotation.y = Math.PI - s * 0.22; inner.add(inl);
     const lipLed = add(new THREE.BoxGeometry(0.20, 0.011, 0.01), ledWhite, inner, false);
     lipLed.position.set(s * ix, iy + 0.08, endZ(ix, iy + 0.08, -1) - 0.004);
@@ -501,6 +503,8 @@ export function createCarModel() {
 
   // Sculpted Porsche 911 wing mirrors bolted directly into the door shoulder
   const mirrors = [];
+  const mirrorFaceMat = new THREE.MeshStandardMaterial({ color: '#7c8a93', metalness: 1, roughness: 0.04 });
+  const mirrorFaceGeo = new THREE.PlaneGeometry(0.11, 0.064);
   for (const s of [-1, 1]) {
     const doorX = flankX(params(-0.68), 0.89) || 0.85;
     const grp = new THREE.Group();
@@ -511,8 +515,7 @@ export function createCarModel() {
     add(housing, paintPlain, grp);
     const arm = add(new THREE.BoxGeometry(0.12, 0.024, 0.072), plastic, grp, false);
     arm.position.set(-s * 0.06, -0.015, 0.015);
-    const face = plane(0.01, 0.08, null, new THREE.MeshStandardMaterial({ color: '#7c8a93', metalness: 1, roughness: 0.04 }));
-    face.geometry = new THREE.PlaneGeometry(0.11, 0.064);
+    const face = new THREE.Mesh(mirrorFaceGeo, mirrorFaceMat);
     face.position.set(0, 0, 0.0);
     grp.add(face);
     mirrors.push(grp);
@@ -577,6 +580,8 @@ export function createCarModel() {
   // steering column shroud running from the hub back into the dashboard
   const colShroud = add(new THREE.CylinderGeometry(0.03, 0.044, 0.17, 12).rotateX(Math.PI / 2), plastic, wheelPivot, false);
   colShroud.position.set(0, 0, -0.1);
+  // The spinning wheel parts share one material: collapse them into a single draw call.
+  mergeStaticMeshes(wheelSpin);
   const eye = new THREE.Object3D();
   eye.position.set(0.35, 1.155, -0.06);
   inner.add(eye);

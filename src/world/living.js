@@ -19,7 +19,33 @@ import { vehicleGeometry, pedestrianGeometry, PED_PALETTES } from './livingModel
 const L = ROUTE_LENGTH;
 const PAVE_H = 0.12;
 const STOP_LINE = 4.3; // stop line offset from the crossing centre (matches the road paint)
-const wrapS = (s) => ((s % L) + L) % L;
+const wrapS = (s) => { let v = s % L; if (v < 0) v += L; return v; };
+
+// Curve speed limits are static: precompute the 14-sample look-ahead minimum once for both
+// directions instead of scanning ROUTE_CURV for every car on every frame.
+const CURV_FWD = new Float32Array(RING + 1);
+const CURV_REV = new Float32Array(RING + 1);
+{
+  for (let i = 0; i <= RING; i++) {
+    let bf = Infinity, br = Infinity;
+    for (let k = 0; k <= 14; k++) {
+      const curv = Math.abs(ROUTE_CURV[Math.max(0, Math.min(RING, i + k))]);
+      if (curv > 0.0006) {
+        const vc = Math.sqrt(3.1 / curv);
+        const vNow = Math.sqrt(vc * vc + 2 * 3.0 * (k * DS));
+        if (vNow < bf) bf = vNow;
+      }
+      const curvR = Math.abs(ROUTE_CURV[Math.max(0, Math.min(RING, i - k))]);
+      if (curvR > 0.0006) {
+        const vc = Math.sqrt(3.1 / curvR);
+        const vNow = Math.sqrt(vc * vc + 2 * 3.0 * (k * DS));
+        if (vNow < br) br = vNow;
+      }
+    }
+    CURV_FWD[i] = bf;
+    CURV_REV[i] = br;
+  }
+}
 
 const LENS_KEYS = ['r', 'a', 'g'];
 const LENS_Y = { r: 0.39, a: 0, g: -0.39 };
@@ -250,6 +276,10 @@ export function createLivingCity(colliders) {
     });
   }
   const laneOf = (dir) => (dir > 0 ? -1.78 : 1.78);
+  // Same-direction follow lists: each car only checks vehicles sharing its lane direction.
+  const TRAFFIC_FWD = TRAFFIC.filter((c) => c.dir > 0);
+  const TRAFFIC_REV = TRAFFIC.filter((c) => c.dir < 0);
+  const spt = {}; // scratch route point (never retained)
 
   // dynamic colliders: two circles per vehicle so the player can actually bump into traffic
   const hasDynamic = !!(colliders && colliders.setDynamic);
@@ -295,6 +325,14 @@ export function createLivingCity(colliders) {
     }
   }
   const pedInstances = [];
+  // Static pedestrians (idlers / kerb waiters) stay at a fixed place: cache their world pose
+  // once so the per-frame posing loop never re-queries the route or road height for them.
+  for (const ped of peds) {
+    const p = pointAtS(ped.s, ped.lat, spt);
+    ped.bx = p.x; ped.bz = p.z;
+    ped.bheading = p.heading;
+    ped.by = roadYAtS(ped.s) + PAVE_H;
+  }
   for (let p = 0; p < pedGeos.length; p++) {
     const members = peds.filter((q) => q.palette === p);
     if (!members.length) continue;
@@ -309,16 +347,16 @@ export function createLivingCity(colliders) {
 
   // ------------------------------------------------------------------ per-frame simulation
   const tmpFocus = { x: 0, z: 0 };
+  const sptPed = {};
   let focusSeen = false;
   const pM = new THREE.Matrix4(), pQ = new THREE.Quaternion(), pE = new THREE.Euler(), pV = new THREE.Vector3();
   const pOne = new THREE.Vector3(1, 1, 1);
-  function posePed(ped, ry, rz, bob) {
-    const p = pointAtS(ped.s, ped.lat);
-    pV.set(p.x, roadYAtS(ped.s) + PAVE_H + bob, p.z);
+  function posePedAt(ped, x, y, z, ry, rz, bob) {
+    pV.set(x, y + bob, z);
     pQ.setFromEuler(pE.set(0, ry, rz));
     pM.compose(pV, pQ, pOne);
     ped.inst.setMatrixAt(ped.idx, pM);
-    ped.x = p.x; ped.z = p.z;
+    ped.x = x; ped.z = z;
   }
 
   const camPos = { x: 0, y: 0, z: 0 };
@@ -344,15 +382,8 @@ export function createLivingCity(colliders) {
 
       // curve speed limit, looking a short way ahead so cars brake before the bends
       const i0 = Math.max(0, Math.min(RING, Math.floor(car.s / DS)));
-      for (let k = 0; k <= 14; k++) {
-        const idx = Math.max(0, Math.min(RING, i0 + car.dir * k));
-        const curv = Math.abs(ROUTE_CURV[idx]);
-        if (curv > 0.0006) {
-          const vc = Math.sqrt(3.1 / curv);
-          const vNow = Math.sqrt(vc * vc + 2 * 3.0 * (k * DS));
-          if (vNow < target) target = vNow;
-        }
-      }
+      const curveLimit = car.dir > 0 ? CURV_FWD[i0] : CURV_REV[i0];
+      if (curveLimit < target) target = curveLimit;
 
       // traffic signals (stop line is STOP_LINE metres before/after the crossing centre)
       for (const sg of signals) {
@@ -377,8 +408,10 @@ export function createLivingCity(colliders) {
       }
 
       // follow the vehicle ahead in the same lane
-      for (const other of TRAFFIC) {
-        if (other === car || other.dir !== car.dir) continue;
+      const sameDir = car.dir > 0 ? TRAFFIC_FWD : TRAFFIC_REV;
+      for (let oi = 0; oi < sameDir.length; oi++) {
+        const other = sameDir[oi];
+        if (other === car) continue;
         const gap = car.dir > 0 ? wrapS(other.s - car.s) : wrapS(car.s - other.s);
         if (gap > 70) continue;
         const bd = gap - (car.length + other.length) * 0.5 - 1.25; // bumper gap
@@ -391,9 +424,11 @@ export function createLivingCity(colliders) {
       }
 
       // yield to the player's car sitting in the lane ahead
+      const laneLat = laneOf(car.dir);
       if (focusSeen) {
-        for (const ahead of [5.2, 9.5]) {
-          const q = pointAtS(wrapS(car.s + car.dir * (ahead + car.length * 0.5)), laneOf(car.dir));
+        for (let yi = 0; yi < 2; yi++) {
+          const ahead = yi === 0 ? 5.2 : 9.5;
+          const q = pointAtS(wrapS(car.s + car.dir * (ahead + car.length * 0.5)), laneLat, spt);
           const dx = tmpFocus.x - q.x, dz = tmpFocus.z - q.z;
           if (dx * dx + dz * dz < 10.5) {
             const yd = Math.max(0, ahead - 5.2);
@@ -425,7 +460,7 @@ export function createLivingCity(colliders) {
       car.s = wrapS(car.s + car.dir * car.speed * dt);
       if (car.s > car.hi) car.s = car.lo + (car.s - car.hi);
       else if (car.s < car.lo) car.s = car.hi - (car.lo - car.s);
-      const p = pointAtS(car.s, laneOf(car.dir));
+      const p = pointAtS(car.s, laneLat, spt);
       car.x = p.x; car.z = p.z;
       // distance culling (visual only - simulation and colliders above stay fully active)
       const dx = p.x - camPos.x, dz = p.z - camPos.z;
@@ -445,7 +480,7 @@ export function createLivingCity(colliders) {
         const r = car.radius * 0.86;
         for (let k = 0; k < 2; k++) {
           const sgn = k === 0 ? 1 : -1;
-          const q = pointAtS(wrapS(car.s + car.dir * off * sgn), laneOf(car.dir));
+          const q = pointAtS(wrapS(car.s + car.dir * off * sgn), laneLat, spt);
           colliders.setDynamic(car.id * 2 + k, q.x, q.z, r);
         }
       }
@@ -465,15 +500,15 @@ export function createLivingCity(colliders) {
         if (ped.s > lim) { ped.s = lim; ped.dir = -1; }
         else if (ped.s < 9) { ped.s = 9; ped.dir = 1; }
         ped.phase += dt * (2.6 + ped.speed * 2.3);
-        const p = pointAtS(ped.s, ped.lat);
-        posePed(ped, p.heading + (ped.dir > 0 ? 0 : Math.PI), Math.sin(ped.phase) * 0.035, Math.abs(Math.sin(ped.phase)) * 0.028);
+        const p = pointAtS(ped.s, ped.lat, sptPed);
+        const y = roadYAtS(ped.s) + PAVE_H;
+        posePedAt(ped, p.x, y, p.z, p.heading + (ped.dir > 0 ? 0 : Math.PI), Math.sin(ped.phase) * 0.035, Math.abs(Math.sin(ped.phase)) * 0.028);
       } else {
-        const p = pointAtS(ped.s, ped.lat);
         const look = ped.face > 0 ? -Math.PI / 2 : Math.PI / 2;
         if (ped.mode === 'wait') {
-          posePed(ped, p.heading + look + Math.sin(simTime * 0.6 + ped.phase) * 0.12, 0, 0);
+          posePedAt(ped, ped.bx, ped.by, ped.bz, ped.bheading + look + Math.sin(simTime * 0.6 + ped.phase) * 0.12, 0, 0);
         } else {
-          posePed(ped, p.heading + look + Math.sin(simTime * 0.35 + ped.phase) * 0.3, Math.sin(simTime * 0.5 + ped.phase) * 0.015, 0);
+          posePedAt(ped, ped.bx, ped.by, ped.bz, ped.bheading + look + Math.sin(simTime * 0.35 + ped.phase) * 0.3, Math.sin(simTime * 0.5 + ped.phase) * 0.015, 0);
         }
       }
     }

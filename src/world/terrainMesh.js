@@ -115,7 +115,13 @@ function build(x0, x1, z0, z1, cell, { sink = null, detail } = {}) {
 }
 
 /** Near (detailed) and far (to the horizon) landscape. */
-export function createTerrain() {
+export function createTerrain(opts = {}) {
+  // Phones use a slightly coarser near mesh and horizon mesh: the road corridor is still
+  // sampled flat across its full width (vertex colours/materials carry the crisp look),
+  // while total terrain triangles drop by ~45% and the GPU vertex load follows.
+  const mobile = !!opts.mobile;
+  const NEAR_W = mobile ? 9 : NEAR_CELL;
+  const FAR_W = mobile ? 64 : FAR_CELL;
   const group = new THREE.Group();
   const detailPBR = groundDetailPBR();
   const mat = new THREE.MeshStandardMaterial({
@@ -141,7 +147,7 @@ export function createTerrain() {
   const nx0 = WORLD.xMin - 20, nx1 = WORLD.xMax + 20, nz0 = WORLD.zEnd - 20, nz1 = WORLD.zStart + 20;
   const edgeDist = (x, z) => Math.min(x - nx0, nx1 - x, z - nz0, nz1 - z);
   const near = new THREE.Mesh(
-    build(nx0, nx1, nz0, nz1, NEAR_CELL, {
+    build(nx0, nx1, nz0, nz1, NEAR_W, {
       detail: 12,
       sink: (x, z, h) => h - EDGE_DROP * (1 - smoothstep(0, EDGE_FADE, edgeDist(x, z))),
     }),
@@ -186,7 +192,7 @@ export function createTerrain() {
     cacheKey: 'anime-terrain-far',
   });
   const far = new THREE.Mesh(
-    build(-F, F, nz0 - F, nz1 + F * 0.3, FAR_CELL, { detail: 48, sink: farGeoSink }),
+    build(-F, F, nz0 - F, nz1 + F * 0.3, FAR_W, { detail: 48, sink: farGeoSink }),
     farMat
   );
   far.receiveShadow = false;

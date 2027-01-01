@@ -186,7 +186,9 @@ export function isBridgeZone(i) {
 /** Wrap any arc length / distance along the loop into [0, ROUTE_LENGTH). */
 export function wrapS(s) {
   const L = LOOP_LENGTH;
-  return ((s % L) + L) % L;
+  let v = s % L;
+  if (v < 0) v += L;
+  return v;
 }
 
 // Sample index nearest to the end of the outbound leg (the old end of the road).
@@ -200,10 +202,13 @@ export const OUTBOUND_END_I = (() => {
   return best;
 })();
 
+const TWO_PI = Math.PI * 2;
 export function headingAt(i, t = 0) {
   const i2 = Math.min(COUNT - 1, i + 1);
   let d = ROUTE_H[i2] - ROUTE_H[i];
-  d = Math.atan2(Math.sin(d), Math.cos(d));
+  // shortest signed angular difference without sin/cos/atan2 (values lie in [-2π, 2π])
+  if (d > Math.PI) d -= TWO_PI;
+  else if (d < -Math.PI) d += TWO_PI;
   return ROUTE_H[i] + d * t;
 }
 
@@ -229,9 +234,24 @@ export function routeBounds() {
 }
 
 // ---- spatial grid over segments ---------------------------------------------
+// Dense typed-array grid (CSR layout): fixed-size cells over the world bounds covering
+// every query radius used by gameplay (up to 400 m). Lookups are a single offset read
+// instead of Map hashing, and distances use squared lengths (one sqrt per query).
 const CELL = 48;
-const grid = new Map();
-const key = (ix, iz) => (ix + 4096) * 8192 + (iz + 4096);
+let GX0 = Infinity, GX1 = -Infinity, GZ0 = Infinity, GZ1 = -Infinity;
+for (let i = 0; i < COUNT; i++) {
+  if (X[i] < GX0) GX0 = X[i];
+  if (X[i] > GX1) GX1 = X[i];
+  if (Z[i] < GZ0) GZ0 = Z[i];
+  if (Z[i] > GZ1) GZ1 = Z[i];
+}
+const PAD_CELLS = 12; // generous padding for maxR up to 400 m queries
+const GX = Math.floor(GX0 / CELL) - PAD_CELLS;
+const GZ = Math.floor(GZ0 / CELL) - PAD_CELLS;
+const GW = Math.floor(GX1 / CELL) + PAD_CELLS - GX + 1;
+const GH = Math.floor(GZ1 / CELL) + PAD_CELLS - GZ + 1;
+const GCELLS = GW * GH;
+const gridCount = new Int32Array(GCELLS);
 for (let i = 0; i < COUNT - 1; i++) {
   const x0 = Math.min(X[i], X[i + 1]);
   const x1 = Math.max(X[i], X[i + 1]);
@@ -239,21 +259,36 @@ for (let i = 0; i < COUNT - 1; i++) {
   const z1 = Math.max(Z[i], Z[i + 1]);
   for (let ix = Math.floor(x0 / CELL); ix <= Math.floor(x1 / CELL); ix++) {
     for (let iz = Math.floor(z0 / CELL); iz <= Math.floor(z1 / CELL); iz++) {
-      const k = key(ix, iz);
-      let a = grid.get(k);
-      if (!a) grid.set(k, (a = []));
-      a.push(i);
+      gridCount[(ix - GX) * GH + (iz - GZ)]++;
+    }
+  }
+}
+const gridStart = new Int32Array(GCELLS + 1);
+for (let c = 0; c < GCELLS; c++) gridStart[c + 1] = gridStart[c] + gridCount[c];
+const gridEnd = new Int32Array(gridStart);
+const gridItems = new Int32Array(gridStart[GCELLS]);
+for (let i = 0; i < COUNT - 1; i++) {
+  const x0 = Math.min(X[i], X[i + 1]);
+  const x1 = Math.max(X[i], X[i + 1]);
+  const z0 = Math.min(Z[i], Z[i + 1]);
+  const z1 = Math.max(Z[i], Z[i + 1]);
+  for (let ix = Math.floor(x0 / CELL); ix <= Math.floor(x1 / CELL); ix++) {
+    for (let iz = Math.floor(z0 / CELL); iz <= Math.floor(z1 / CELL); iz++) {
+      const c = (ix - GX) * GH + (iz - GZ);
+      gridItems[gridEnd[c]++] = i;
     }
   }
 }
 
 const HIT = { i: 0, t: 0, d: Infinity, lateral: 0, s: 0, cx: 0, cz: 0, heading: 0, bridge: false };
+let bestD2 = Infinity;
 
 function scanCell(ix, iz, x, z, skipBridge) {
-  const a = grid.get(key(ix, iz));
-  if (!a) return;
-  for (let q = 0; q < a.length; q++) {
-    const i = a[q];
+  if (ix < GX || ix >= GX + GW || iz < GZ || iz >= GZ + GH) return;
+  const c = (ix - GX) * GH + (iz - GZ);
+  const end = gridStart[c + 1];
+  for (let q = gridStart[c]; q < end; q++) {
+    const i = gridItems[q];
     if (skipBridge && BRIDGE[i] && BRIDGE[i + 1]) continue;
     const ax = X[i], az = Z[i];
     const dx = X[i + 1] - ax, dz = Z[i + 1] - az;
@@ -261,9 +296,10 @@ function scanCell(ix, iz, x, z, skipBridge) {
     let t = ((x - ax) * dx + (z - az) * dz) / len2;
     t = t < 0 ? 0 : t > 1 ? 1 : t;
     const px = ax + dx * t, pz = az + dz * t;
-    const d = Math.hypot(x - px, z - pz);
-    if (d < HIT.d) {
-      HIT.d = d;
+    const ex = x - px, ez = z - pz;
+    const d2 = ex * ex + ez * ez;
+    if (d2 < bestD2) {
+      bestD2 = d2;
       HIT.i = i;
       HIT.t = t;
       HIT.cx = px;
@@ -278,7 +314,7 @@ function scanCell(ix, iz, x, z, skipBridge) {
  * skipBridge: ignore the bridge deck (used for terrain, which passes under it).
  */
 export function nearestRoad(x, z, maxR = 400, skipBridge = false) {
-  HIT.d = Infinity;
+  bestD2 = Infinity;
   const cx = Math.floor(x / CELL);
   const cz = Math.floor(z / CELL);
   const maxK = Math.ceil(maxR / CELL) + 1;
@@ -294,27 +330,35 @@ export function nearestRoad(x, z, maxR = 400, skipBridge = false) {
         scanCell(cx + k, iz, x, z, skipBridge);
       }
     }
-    if (HIT.d <= k * CELL) break;
+    if (bestD2 <= k * CELL * k * CELL) break;
   }
-  if (!(HIT.d <= maxR)) return null;
+  if (!(bestD2 <= maxR * maxR)) return null;
+  HIT.d = Math.sqrt(bestD2);
   const i = HIT.i;
   const h = headingAt(i, HIT.t);
   HIT.heading = h;
   HIT.s = (i + HIT.t) * DS;
-  HIT.lateral = (x - HIT.cx) * Math.cos(h) + (z - HIT.cz) * -Math.sin(h);
+  const ch = Math.cos(h), sh = Math.sin(h);
+  HIT.lateral = (x - HIT.cx) * ch - (z - HIT.cz) * sh;
   HIT.bridge = !!(BRIDGE[i] && BRIDGE[i + 1]);
   return HIT;
 }
 
 /** World position of the road centre at arc length s, plus lateral offset. */
-export function pointAtS(s, lateral = 0) {
+export function pointAtS(s, lateral = 0, out = null) {
   const f = Math.max(0, Math.min(COUNT - 1.0001, s / DS));
   const i = Math.floor(f);
   const t = f - i;
   const h = headingAt(i, t);
   const cx = X[i] + (X[i + 1] - X[i]) * t;
   const cz = Z[i] + (Z[i + 1] - Z[i]) * t;
-  return { x: cx + Math.cos(h) * lateral, z: cz - Math.sin(h) * lateral, heading: h, i, t };
+  const p = out || {};
+  p.x = cx + Math.cos(h) * lateral;
+  p.z = cz - Math.sin(h) * lateral;
+  p.heading = h;
+  p.i = i;
+  p.t = t;
+  return p;
 }
 
 export function minTurnRadius(from = 0, to = COUNT - 1) {

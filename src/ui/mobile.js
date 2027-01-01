@@ -56,9 +56,14 @@ export class MobileShell {
     document.addEventListener('webkitfullscreenchange', onFullscreenChange);
 
     this._update(true);
-    // Best-effort attempt as soon as the game opens. Browsers that need a user gesture
-    // reject it silently; onPlayGesture() retries from the first tap on Play / Resume.
-    try { this.tryImmersive(); } catch { /* ignore */ }
+    // Browsers reject fullscreen requests made outside a user gesture (and log a warning),
+    // so only attempt the automatic immersive request when an activation is already present.
+    // Real taps on Play / Continue / Resume always retry through onPlayGesture().
+    try {
+      if (typeof navigator !== 'undefined' && navigator.userActivation && navigator.userActivation.isActive) {
+        this.tryImmersive();
+      }
+    } catch { /* ignore */ }
   }
 
   _isFullscreen() {
@@ -77,7 +82,12 @@ export class MobileShell {
   tryImmersive() {
     if (!this.isMobile) return;
     try {
-      if (!this._isFullscreen()) {
+      // Programmatic calls (automation, timers) have no user activation: skip the fullscreen
+      // request so the browser does not log a rejected-promise warning. A real tap still is
+      // an activating gesture, so mobile fullscreen + landscape lock happen as before.
+      const ua = typeof navigator !== 'undefined' ? navigator.userActivation : null;
+      const canFullscreen = !ua || ua.isActive;
+      if (canFullscreen && !this._isFullscreen()) {
         const root = document.documentElement;
         const req = root.requestFullscreen || root.webkitRequestFullscreen || root.mozRequestFullScreen || root.msRequestFullscreen;
         if (req) {

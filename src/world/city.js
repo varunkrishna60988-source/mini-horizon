@@ -723,6 +723,11 @@ export function createCity(colliders, opts = {}) {
     root.add(m);
   }
 
+  // Facade/rooftop details (AC units, balconies, awnings, masts...) are by far the densest
+  // city geometry, so merge them in Z bands instead of one city-wide mesh: off-screen bands
+  // are frustum-culled, and on phones bands beyond the detail range are skipped entirely
+  // (the walls, roofs, signs and street furniture remain fully drawn).
+  const detailBands = [];
   if (details.length) {
     const dm = new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -730,10 +735,37 @@ export function createCity(colliders, opts = {}) {
       metalness: 0.10,
       envMapIntensity: 0.36,
     });
-    const m = new THREE.Mesh(mergeColoured(details), dm);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    root.add(m);
+    const BAND_Z = 160;
+    const buckets = new Map();
+    for (const it of details) {
+      const z = it.matrix.elements[14];
+      const key = Math.floor(z / BAND_Z);
+      let list = buckets.get(key);
+      if (!list) buckets.set(key, (list = []));
+      list.push(it);
+    }
+    for (const list of buckets.values()) {
+      const geo = mergeColoured(list);
+      geo.computeBoundingSphere();
+      const m = new THREE.Mesh(geo, dm);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      root.add(m);
+      detailBands.push({ mesh: m, cx: geo.boundingSphere.center.x, cz: geo.boundingSphere.center.z });
+    }
+  }
+  const detailCull2 = mobile ? 540 * 540 : Infinity;
+
+  function update(cameraOrPos) {
+    if (!cameraOrPos || !detailBands.length) return;
+    const cp = cameraOrPos.position || cameraOrPos;
+    const cx = cp.x || 0, cz = cp.z || 0;
+    for (let i = 0; i < detailBands.length; i++) {
+      const b = detailBands[i];
+      if (detailCull2 === Infinity) { b.mesh.visible = true; continue; }
+      const dx = b.cx - cx, dz = b.cz - cz;
+      b.mesh.visible = dx * dx + dz * dz <= detailCull2;
+    }
   }
 
   // ------------------------------------------------------------------ batch signs into one atlas mesh
@@ -882,5 +914,5 @@ export function createCity(colliders, opts = {}) {
   }
   setNight(0);
 
-  return { group: root, trees, setNight };
+  return { group: root, trees, setNight, update };
 }
